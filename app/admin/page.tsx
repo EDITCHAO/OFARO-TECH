@@ -43,6 +43,18 @@ export default function AdminDashboard() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const menuParam = params.get('menu');
+    const dedicatedPages: Record<string, string> = {
+      equipe: '/admin/equipe',
+      documents: '/admin/documents',
+      mediatheque: '/admin/mediatheque',
+      services: '/admin/services',
+      temoignages: '/admin/temoignages',
+      offres: '/admin/offres',
+    };
+    if (menuParam && dedicatedPages[menuParam]) {
+      window.location.replace(dedicatedPages[menuParam]);
+      return;
+    }
     if (menuParam) {
       setActiveMenu(menuParam);
     }
@@ -3278,22 +3290,35 @@ export default function AdminDashboard() {
           {activeMenu === "seo" && (
             <div className="space-y-6">
               <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><FaGlobe className="text-orange-500" /> Paramètres SEO & Indexation</h1>
+              <p className="text-sm text-gray-500">Pages réellement publiées et indexées. Les titres correspondent aux pages du site.</p>
               <div className={`${c.card} border ${c.border} rounded-2xl overflow-hidden ${c.shadow}`}>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs sm:text-sm">
                   <thead>
                     <tr className={`${c.tableHead} border-b ${c.border} text-xs uppercase tracking-wider`}>
                       <th className="py-3 px-4">Page</th><th className="py-3 px-4">URL</th>
-                      <th className="py-3 px-4">Meta Title</th><th className="py-3 px-4">Robots</th>
+                      <th className="py-3 px-4">Indexation</th>
                     </tr>
                   </thead>
                   <tbody className={`divide-y ${c.border}`}>
-                    {seo.map(s => (
-                      <tr key={s.id} className={c.tableRow + " transition"}>
-                        <td className="py-3.5 px-4 font-bold text-gray-800">{s.pageName}</td>
-                        <td className="py-3.5 px-4 text-xs font-mono text-orange-600">{s.path}</td>
-                        <td className="py-3.5 px-4 text-xs text-gray-600 max-w-md truncate">{s.metaTitle}</td>
-                        <td className="py-3.5 px-4 text-xs font-semibold text-emerald-600">{s.robots}</td>
+                    {[
+                      ["Accueil", "/"],
+                      ["À propos", "/a-propos"],
+                      ["Services", "/services"],
+                      ["Réalisations", "/realisations"],
+                      ["Secteurs", "/secteurs"],
+                      ["Contact", "/contact"],
+                      ["Devis", "/devis"],
+                      ["Carrières", "/carrieres"],
+                      ["Offres", "/offres"],
+                      ["Galerie", "/galerie"],
+                    ].map(([name, path]) => (
+                      <tr key={path} className={c.tableRow + " transition"}>
+                        <td className="py-3.5 px-4 font-bold text-gray-800">{name}</td>
+                        <td className="py-3.5 px-4 text-xs font-mono text-orange-600">
+                          <a href={path} target="_blank" rel="noreferrer">{path}</a>
+                        </td>
+                        <td className="py-3.5 px-4 text-xs font-semibold text-emerald-600">index, follow</td>
                       </tr>
                     ))}
                   </tbody>

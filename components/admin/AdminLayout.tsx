@@ -18,6 +18,7 @@ interface AdminLayoutProps {
 
 export default function AdminLayout({ children, activeMenu = 'dashboard', onMenuChange }: AdminLayoutProps) {
   const [currentRole, setCurrentRole] = useState<'administrateur' | 'editeur' | 'commercial' | 'rh'>('administrateur');
+  const [sessionUser, setSessionUser] = useState<{ firstName: string; lastName: string; email: string; role: string; photoUrl?: string | null } | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [toastType, setToastType] = useState<'success' | 'error'>('success');
@@ -44,15 +45,26 @@ export default function AdminLayout({ children, activeMenu = 'dashboard', onMenu
     }
   });
 
+  useEffect(() => {
+    fetch('/api/admin/auth/me')
+      .then((response) => (response.ok ? response.json() : null))
+      .then((result) => {
+        if (!result?.user) return;
+        setSessionUser(result.user);
+        setCurrentRole(result.user.role);
+      })
+      .catch(() => {});
+  }, []);
+
+  const logout = async () => {
+    await fetch('/api/admin/auth/logout', { method: 'POST' });
+    window.location.href = '/admin/login';
+  };
+
   const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
     setToastMessage(msg);
     setToastType(type);
     setTimeout(() => setToastMessage(null), 3500);
-  };
-
-  const handleRoleChange = (newRole: typeof currentRole) => {
-    setCurrentRole(newRole);
-    showToast(`Connecté en tant que [${newRole.toUpperCase()}]`);
   };
 
   const handleMenuClick = (menuId: string) => {
@@ -90,6 +102,7 @@ export default function AdminLayout({ children, activeMenu = 'dashboard', onMenu
   };
 
   const canAccess = (moduleId: string): boolean => {
+    if (moduleId === 'utilisateurs' || moduleId === 'logs') return currentRole === 'administrateur';
     if (currentRole === 'administrateur') return true;
     if (currentRole === 'editeur') return ['dashboard','pages','articles','realisations','services','temoignages','partenaires','mediatheque','documents'].includes(moduleId);
     if (currentRole === 'commercial') return ['dashboard','devis','demandes-service','messages','clients','partenaires'].includes(moduleId);
@@ -146,21 +159,11 @@ export default function AdminLayout({ children, activeMenu = 'dashboard', onMenu
         {/* Role Switcher */}
         <div className="hidden lg:flex items-center gap-1.5 bg-gray-900 p-1 rounded-xl border border-gray-700">
           <span className="text-xs text-gray-300 font-semibold px-2 flex items-center gap-1.5">
-            <FaUserShield className="text-orange-400" /> Rôle actif :
+            <FaUserShield className="text-orange-400" /> Rôle :
           </span>
-          {(['administrateur', 'editeur', 'commercial', 'rh'] as const).map(role => (
-            <button
-              key={role}
-              onClick={() => handleRoleChange(role)}
-              className={`px-3 py-1 text-xs font-semibold rounded-lg capitalize transition-all duration-200 ${
-                currentRole === role
-                  ? 'bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-sm scale-105'
-                  : 'text-gray-300 hover:text-white hover:bg-gray-800'
-              }`}
-            >
-              {role}
-            </button>
-          ))}
+          <span className="px-3 py-1 text-xs font-semibold rounded-lg capitalize bg-gradient-to-r from-orange-500 to-amber-500 text-white">
+            {currentRole}
+          </span>
         </div>
 
         <div className="flex items-center gap-3">
@@ -174,8 +177,11 @@ export default function AdminLayout({ children, activeMenu = 'dashboard', onMenu
           <Link href="/" target="_blank" className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold ${c.btnPrimary} transition`}>
             <FaExternalLinkAlt /> <span>Voir le site</span>
           </Link>
-          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-orange-500 to-amber-500 flex items-center justify-center text-white font-bold text-xs shadow">
-            {currentRole.slice(0, 2).toUpperCase()}
+          <button onClick={logout} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs bg-gray-900 border border-gray-700 hover:bg-gray-800 text-gray-200">
+            Déconnexion
+          </button>
+          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-orange-500 to-amber-500 flex items-center justify-center text-white font-bold text-xs shadow overflow-hidden">
+            {sessionUser?.photoUrl ? <img src={sessionUser.photoUrl} alt="" className="w-full h-full object-cover" /> : (sessionUser?.firstName || 'A').slice(0, 1)}
           </div>
         </div>
       </header>
@@ -340,8 +346,12 @@ export default function AdminLayout({ children, activeMenu = 'dashboard', onMenu
             </div>
           </nav>
 
-          <div className="p-4 border-t border-gray-800">
-            <button className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm text-gray-300 hover:text-white hover:bg-gray-800 transition-all">
+          <div className="p-4 border-t border-gray-800 bg-gray-950">
+            <div className="px-3 mb-3">
+              <div className="text-xs font-semibold text-white truncate">{sessionUser ? `${sessionUser.firstName} ${sessionUser.lastName}` : 'Compte admin'}</div>
+              <div className="text-[11px] text-gray-400 truncate">{sessionUser?.email}</div>
+            </div>
+            <button onClick={logout} className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm text-gray-300 hover:text-white hover:bg-gray-800 transition-all">
               <FaExternalLinkAlt className="text-base text-gray-500" />
               <span>Déconnexion</span>
             </button>

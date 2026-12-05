@@ -60,11 +60,12 @@ const CATEGORY_LABELS: Record<string, string> = CATEGORIES.reduce(
   {} as Record<string, string>
 );
 
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL || '',
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''
+);
+
 export default function DocumentsLibraryPage() {
-  const supabase = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-  );
 
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [filteredDocs, setFilteredDocs] = useState<DocumentItem[]>([]);
@@ -134,10 +135,10 @@ export default function DocumentsLibraryPage() {
     if (searchTerm.trim()) {
       const term = searchTerm.toLowerCase();
       filtered = filtered.filter(doc => 
-        doc.title.toLowerCase().includes(term) ||
+        doc.title?.toLowerCase().includes(term) ||
         doc.description?.toLowerCase().includes(term) ||
-        doc.original_name.toLowerCase().includes(term) ||
-        doc.tags?.some(tag => tag.toLowerCase().includes(term))
+        doc.original_name?.toLowerCase().includes(term) ||
+        (Array.isArray(doc.tags) && doc.tags.some(tag => tag.toLowerCase().includes(term)))
       );
     }
 
