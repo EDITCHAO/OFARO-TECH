@@ -12,6 +12,7 @@ import {
   FaNetworkWired, FaTools, FaServer, FaChartLine, FaBuilding, FaGraduationCap,
   FaHospital, FaShoppingCart, FaGlobe, FaCheckCircle, FaClock, FaExclamationTriangle,
   FaInfoCircle, FaImage, FaUpload, FaCloudUploadAlt, FaCamera, FaArchive, FaBriefcase,
+  FaChevronDown, FaChevronUp,
   FaBars, FaHandshake, FaMapMarkerAlt
 } from "react-icons/fa";
 
@@ -1093,6 +1094,7 @@ export default function AdminDashboard() {
   const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
   const [securityEntries, setSecurityEntries] = useState<any[]>([]);
   const [journalPerson, setJournalPerson] = useState<string | null>(null);
+  const [journalPeopleExpanded, setJournalPeopleExpanded] = useState(false);
 
   const loadAccounts = async () => {
     const response = await fetch("/api/admin/users");
@@ -3308,7 +3310,18 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {activeMenu === "logs" && currentRole === "administrateur" && (
+          {activeMenu === "logs" && currentRole === "administrateur" && (() => {
+            const journalPeople = Array.from(securityEntries.reduce((groups: Map<string, any>, entry: any) => {
+              const key = entry.email || entry.user;
+              const current = groups.get(key) || { ...entry, count: 0 };
+              current.count += 1;
+              if (!groups.has(key)) groups.set(key, current);
+              return groups;
+            }, new Map<string, any>()).values());
+            const visiblePeople = journalPeopleExpanded ? journalPeople : journalPeople.slice(0, 3);
+            const recentActivities = securityEntries.slice(0, 8);
+
+            return (
             <div className="space-y-6">
               <div className="flex items-center justify-between gap-3">
                 <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><FaShieldAlt className="text-orange-500" /> Journal de sécurité</h1>
@@ -3327,13 +3340,7 @@ export default function AdminDashboard() {
                     </tr>
                   </thead>
                   <tbody className={`divide-y ${c.border}`}>
-                    {Array.from(securityEntries.reduce((groups: Map<string, any>, entry: any) => {
-                      const key = entry.email || entry.user;
-                      const current = groups.get(key) || { ...entry, count: 0 };
-                      current.count += 1;
-                      if (!groups.has(key)) groups.set(key, current);
-                      return groups;
-                    }, new Map<string, any>()).values()).map((person: any) => (
+                    {visiblePeople.map((person: any) => (
                       <tr key={person.email || person.user} className={c.tableRow + " transition text-xs"}>
                         <td className="py-3 px-4">
                           <div className="font-semibold text-gray-800">{person.user}</div>
@@ -3351,6 +3358,35 @@ export default function AdminDashboard() {
                     ))}
                   </tbody>
                   </table>
+                </div>
+                {journalPeople.length > 3 && (
+                  <div className="flex justify-center border-t border-gray-100 py-2">
+                    <button
+                      onClick={() => setJournalPeopleExpanded((open) => !open)}
+                      className="inline-flex items-center gap-2 px-4 py-1.5 text-sm font-semibold text-orange-600 hover:bg-orange-50 rounded-lg"
+                      aria-label={journalPeopleExpanded ? "Réduire aux 3 plus récents" : "Voir plus de personnes"}
+                    >
+                      {journalPeopleExpanded ? <FaChevronUp /> : <FaChevronDown />}
+                      {journalPeopleExpanded ? "Réduire" : "Voir plus"}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className={`${c.card} border ${c.border} rounded-2xl p-5 ${c.shadow}`}>
+                <h2 className="font-bold text-gray-900 mb-4">Activités récentes</h2>
+                <div className="space-y-2">
+                  {recentActivities.length === 0 && <p className="text-sm text-gray-500">Aucune activité pour le moment.</p>}
+                  {recentActivities.map((entry) => (
+                    <div key={entry.id} className={`p-3 rounded-xl border ${c.border} ${c.bg} text-sm`}>
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="font-semibold text-gray-800">{entry.user}</span>
+                        <span className="text-xs text-gray-400 font-mono">{entry.timestamp}</span>
+                      </div>
+                      <div className="text-gray-700 mt-1">{entry.action}</div>
+                      <div className="text-xs text-gray-500 mt-1">Section : {entry.module}</div>
+                    </div>
+                  ))}
                 </div>
               </div>
 
@@ -3374,7 +3410,8 @@ export default function AdminDashboard() {
                 </div>
               )}
             </div>
-          )}
+            );
+          })()}
 
         </main>
       </div>
