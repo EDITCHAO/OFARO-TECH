@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { requireAdmin } from '@/lib/admin-accounts';
 
 export async function POST(request: NextRequest) {
+  const denied = await requireAdmin(request, ['editeur']);
+  if (denied) return denied;
   try {
     console.log('=== Upload API Called ===');
     
@@ -106,6 +109,8 @@ export async function POST(request: NextRequest) {
 
 // DELETE - Supprimer une image
 export async function DELETE(request: NextRequest) {
+  const denied = await requireAdmin(request, ['editeur']);
+  if (denied) return denied;
   try {
     const { searchParams } = new URL(request.url);
     const fileName = searchParams.get('fileName');

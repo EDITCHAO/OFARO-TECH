@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { requireAdmin } from '@/lib/admin-accounts';
 
 function getSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -12,6 +13,10 @@ export async function GET(request: NextRequest) {
   try {
     const supabase = getSupabase();
     const admin = new URL(request.url).searchParams.get('admin') === 'true';
+    if (admin) {
+      const denied = await requireAdmin(request, ['rh']);
+      if (denied) return denied;
+    }
 
     let query = supabase
       .from('job_offers')
@@ -25,7 +30,16 @@ export async function GET(request: NextRequest) {
     const { data, error } = await query;
     if (error) throw error;
 
-    return NextResponse.json({ offers: data || [] });
+    return NextResponse.json(
+      { offers: data || [] },
+      {
+        headers: {
+          'Cache-Control': admin
+            ? 'no-store'
+            : 'public, max-age=60, stale-while-revalidate=300',
+        },
+      }
+    );
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
@@ -34,6 +48,8 @@ export async function GET(request: NextRequest) {
 // POST — créer une nouvelle offre
 export async function POST(request: NextRequest) {
   try {
+    const denied = await requireAdmin(request, ['rh']);
+    if (denied) return denied;
     const supabase = getSupabase();
     const body = await request.json();
 

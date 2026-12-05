@@ -164,13 +164,6 @@ export default function AdminDashboard() {
       setArchivedServiceRequests(crm.archivedServiceRequests || []);
       setArchivedApplications(crm.archivedApplications || []);
 
-      const { createClient } = await import('@supabase/supabase-js');
-      const supabase = createClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-      );
-
-
       // Les contenus éditoriaux restent gérés localement tant que leurs tables ne sont pas branchées.
       // Les comptes et le journal viennent de la base, pas du stockage local.
       setServices(AdminStore.getServices());
@@ -184,27 +177,19 @@ export default function AdminDashboard() {
       setMedia(AdminStore.getMedia());
       setSeo(AdminStore.getSEO());
       setPages(AdminStore.getPages());
-      setLogs([]);
-      
-      // Charger les partenaires depuis Supabase
-      const { data: partnersData, error: partnersError } = await supabase
-        .from('partners')
-        .select('*')
-        .order('display_order', { ascending: true });
 
-      if (partnersError) {
-        console.error('Erreur chargement partenaires:', partnersError);
-      } else {
-        const mappedPartners = (partnersData || []).map((p: any) => ({
-          id: p.id,
-          name: p.name,
-          logo: p.logo_url,
-          website: p.website || '',
-          isPublished: p.is_published ?? true,
-          order: p.display_order || 0,
-          createdAt: new Date(p.created_at).toLocaleDateString('fr-FR')
-        }));
-        setPartners(mappedPartners);
+      const partnersResponse = await fetch('/api/partners', { cache: 'no-store' });
+      if (partnersResponse.ok) {
+        const partnersJson = await partnersResponse.json();
+        setPartners((partnersJson.partners || []).map((partner: any) => ({
+          id: partner.id,
+          name: partner.name,
+          logo: partner.logo_url || '',
+          website: partner.website || '',
+          isPublished: partner.is_published ?? true,
+          order: partner.display_order || 0,
+          createdAt: partner.created_at ? new Date(partner.created_at).toLocaleDateString('fr-FR') : '',
+        })));
       }
       
       // Le rôle vient du compte connecté, pas des anciennes données locales.
@@ -1286,26 +1271,26 @@ export default function AdminDashboard() {
           {/* ===== PAGES STATIQUES ===== */}
           {activeMenu === "pages" && (
             <div className="space-y-6">
-              <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><FaFileAlt className="text-orange-500" /> Gestion des pages statiques</h1>
+              <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><FaFileAlt className="text-orange-500" /> Pages du site</h1>
+              <p className="text-sm text-gray-500">Pages réellement publiées. Le contenu de ces pages se gère dans les modules Services, Réalisations, Témoignages, Offres et Réglages.</p>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                {pages.map(page => (
-                  <div key={page.id} className={`${c.card} border ${c.border} rounded-2xl p-5 ${c.shadow} hover:shadow-md transition ${c.cardHover}`}>
-                    <div className="flex items-start justify-between mb-3">
-                      <div>
-                        <h3 className="font-bold text-gray-900">{page.title}</h3>
-                        <span className="text-xs font-mono text-orange-600">{page.slug}</span>
-                      </div>
-                      <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-600 border border-emerald-200">{page.status}</span>
-                    </div>
-                    <p className="text-xs text-gray-500 mb-4 line-clamp-2">{page.description}</p>
-                    <div className={`pt-3 border-t ${c.border} flex items-center justify-between text-xs text-gray-400`}>
-                      <span>{page.sectionsCount} sections</span>
-                      <button onClick={() => { setSelectedItem(page); setModalType("edit_page"); setIsModalOpen(true); }}
-                        className={`px-3 py-1 rounded-lg ${c.btnSecondary} text-orange-600 font-semibold text-xs transition`}>
-                        Éditer contenu
-                      </button>
-                    </div>
-                  </div>
+                {[
+                  ["Accueil", "/"],
+                  ["À propos", "/a-propos"],
+                  ["Services", "/services"],
+                  ["Réalisations", "/realisations"],
+                  ["Secteurs", "/secteurs"],
+                  ["Galerie", "/galerie"],
+                  ["Contact", "/contact"],
+                  ["Devis", "/devis"],
+                  ["Carrières", "/carrieres"],
+                  ["Offres", "/offres"],
+                ].map(([title, path]) => (
+                  <a key={path} href={path} target="_blank" rel="noreferrer" className={`${c.card} border ${c.border} rounded-2xl p-5 ${c.shadow} hover:shadow-md transition block`}>
+                    <h3 className="font-bold text-gray-900">{title}</h3>
+                    <span className="text-xs font-mono text-orange-600">{path}</span>
+                    <div className="mt-4 text-xs font-semibold text-orange-600">Ouvrir la page →</div>
+                  </a>
                 ))}
               </div>
             </div>
@@ -1314,38 +1299,14 @@ export default function AdminDashboard() {
           {/* ===== ARTICLES ===== */}
           {activeMenu === "articles" && (
             <div className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><FaNewspaper className="text-orange-500" /> Articles & Actualités</h1>
-                  <p className="text-sm text-gray-500 mt-1">Publications officielles et nouveautés technologiques</p>
+              <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><FaNewspaper className="text-orange-500" /> Articles & Actualités</h1>
+              <div className={`${c.card} border ${c.border} rounded-2xl p-8 ${c.shadow}`}>
+                <p className="text-gray-700">Le site public n&apos;a pas encore de page Actualités. Les contenus publiés aujourd&apos;hui se gèrent ici :</p>
+                <div className="mt-5 flex flex-wrap gap-3">
+                  <button onClick={() => handleMenuClick("services")} className={`px-4 py-2 rounded-xl text-sm font-semibold ${c.btnPrimary}`}>Services</button>
+                  <button onClick={() => handleMenuClick("realisations")} className={`px-4 py-2 rounded-xl text-sm font-semibold ${c.btnSecondary}`}>Réalisations</button>
+                  <button onClick={() => handleMenuClick("temoignages")} className={`px-4 py-2 rounded-xl text-sm font-semibold ${c.btnSecondary}`}>Témoignages</button>
                 </div>
-                <button onClick={() => { setSelectedItem({ id: String(Date.now()), title: "", excerpt: "", content: "", category: "Actualités", author: "Direction OFARO TECH", date: new Date().toISOString().slice(0,10), slug: "", isPublished: true, viewsCount: 0 }); setModalType("add_article"); setIsModalOpen(true); }}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 ${c.btnPrimary}`}>
-                  <FaPlus /> Nouvel article
-                </button>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {articles.map(article => (
-                  <div key={article.id} className={`${c.card} border ${c.border} rounded-2xl overflow-hidden ${c.shadow} hover:shadow-md transition ${c.cardHover}`}>
-                    <div className="p-5">
-                      <div className="flex items-center justify-between text-xs text-gray-500 mb-2">
-                        <span className="px-2.5 py-0.5 rounded-full bg-orange-50 text-orange-600 border border-orange-200 font-semibold">{article.category}</span>
-                        <span>{article.date}</span>
-                      </div>
-                      <h3 className="font-bold text-gray-900 text-base mb-2 line-clamp-2">{article.title}</h3>
-                      <p className="text-xs text-gray-500 mb-4 line-clamp-3">{article.excerpt}</p>
-                      <div className={`pt-3 border-t ${c.border} flex items-center justify-between text-xs text-gray-400`}>
-                        <span>👁 {article.viewsCount} vues</span>
-                        <div className="flex gap-2">
-                          <button onClick={() => { setSelectedItem(article); setModalType("edit_article"); setIsModalOpen(true); }}
-                            className={`px-3 py-1 rounded-lg ${c.btnSecondary} text-orange-600 font-semibold text-xs`}>Modifier</button>
-                          <button onClick={() => { const updated = articles.filter(a => a.id !== article.id); AdminStore.saveArticles(updated); showToast(`Article supprimé`); }}
-                            className={`p-1.5 rounded-lg ${c.btnDanger}`}><FaTrash /></button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
               </div>
             </div>
           )}
@@ -1454,7 +1415,7 @@ export default function AdminDashboard() {
                       <div className="flex flex-col items-center text-center space-y-3">
                         {/* Logo Preview */}
                         <div className="w-24 h-24 bg-gradient-to-br from-gray-50 to-gray-100 rounded-xl flex items-center justify-center overflow-hidden border-2 border-gray-200">
-                          {(partner.logo.startsWith('data:') || partner.logo.startsWith('http') || partner.logo.startsWith('/')) && !partnerImageErrors[partner.id] ? (
+                          {(partner.logo && (partner.logo.startsWith('data:') || partner.logo.startsWith('http') || partner.logo.startsWith('/')) && !partnerImageErrors[partner.id]) ? (
                             <img
                               src={partner.logo}
                               alt={partner.name}
@@ -1463,7 +1424,7 @@ export default function AdminDashboard() {
                             />
                           ) : (
                             <span className="text-2xl font-bold text-primary">
-                              {partner.logo.length > 3 ? partner.name.substring(0, 2).toUpperCase() : partner.logo}
+                              {(partner.name || 'P').substring(0, 2).toUpperCase()}
                             </span>
                           )}
                         </div>

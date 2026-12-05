@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { requireAdmin } from '@/lib/admin-accounts';
 
 // POST : Upload d'une image de service vers le bucket "services-images"
 export async function POST(request: NextRequest) {
+  const denied = await requireAdmin(request, ['editeur']);
+  if (denied) return denied;
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseServiceKey =

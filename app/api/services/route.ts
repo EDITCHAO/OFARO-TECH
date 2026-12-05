@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { requireAdmin } from '@/lib/admin-accounts';
 
 // Slugify partagé avec le formulaire admin
 function slugify(text: string): string {
@@ -30,6 +31,10 @@ export async function GET(request: NextRequest) {
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
     const { searchParams } = new URL(request.url);
     const admin = searchParams.get('admin') === 'true';
+    if (admin) {
+      const denied = await requireAdmin(request, ['editeur']);
+      if (denied) return denied;
+    }
 
     let query = supabase
       .from('services')
@@ -47,7 +52,16 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    return NextResponse.json({ services: data || [] });
+    return NextResponse.json(
+      { services: data || [] },
+      {
+        headers: {
+          'Cache-Control': admin
+            ? 'no-store'
+            : 'public, max-age=60, stale-while-revalidate=300',
+        },
+      }
+    );
   } catch (error: any) {
     console.error('Erreur serveur GET services:', error);
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -56,6 +70,8 @@ export async function GET(request: NextRequest) {
 
 // POST : Créer un nouveau service
 export async function POST(request: NextRequest) {
+  const denied = await requireAdmin(request, ['editeur']);
+  if (denied) return denied;
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseServiceKey =

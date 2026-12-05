@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { requireAdmin } from '@/lib/admin-accounts';
 
 function getSupabase() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -19,7 +20,15 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
 
     if (error) throw error;
 
-    return NextResponse.json({ offer: data });
+    if (data?.status && data.status !== 'publiee') {
+      const denied = await requireAdmin(request, ['rh']);
+      if (denied) return NextResponse.json({ error: 'Offre introuvable' }, { status: 404 });
+    }
+
+    return NextResponse.json(
+      { offer: data },
+      { headers: { 'Cache-Control': data?.status === 'publiee' ? 'public, max-age=30, stale-while-revalidate=120' : 'private, no-store' } }
+    );
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
@@ -28,6 +37,8 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
 // PUT — modifier une offre
 export async function PUT(request: NextRequest, { params }: { params: { id: string } }) {
   try {
+    const denied = await requireAdmin(request, ['rh']);
+    if (denied) return denied;
     const supabase = getSupabase();
     const body = await request.json();
 
@@ -60,6 +71,8 @@ export async function PUT(request: NextRequest, { params }: { params: { id: stri
 
 // DELETE — supprimer une offre
 export async function DELETE(request: NextRequest, { params }: { params: { id: string } }) {
+  const denied = await requireAdmin(request, ['rh']);
+  if (denied) return denied;
   try {
     const supabase = getSupabase();
     const { error } = await supabase

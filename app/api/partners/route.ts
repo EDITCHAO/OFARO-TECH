@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { readSession, requireAdmin } from '@/lib/admin-accounts';
 
 // GET : Récupérer tous les partenaires
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -14,17 +15,21 @@ export async function GET() {
     
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
     
-    const { data, error } = await supabase
-      .from('partners')
-      .select('*')
-      .order('display_order', { ascending: true });
+    const session = await readSession(request);
+    const canSeeDrafts = !!session && ['administrateur', 'editeur', 'commercial', 'rh'].includes(session.role);
+    let query = supabase.from('partners').select('*').order('display_order', { ascending: true });
+    if (!canSeeDrafts) query = query.eq('is_published', true);
+    const { data, error } = await query;
 
     if (error) {
       console.error('Erreur Supabase GET partners:', error);
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    return NextResponse.json({ partners: data || [] });
+    return NextResponse.json(
+      { partners: data || [] },
+      { headers: { 'Cache-Control': canSeeDrafts ? 'private, no-store' : 'public, max-age=60, stale-while-revalidate=300' } }
+    );
   } catch (error: any) {
     console.error('Erreur serveur GET partners:', error);
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -33,6 +38,8 @@ export async function GET() {
 
 // POST : Créer un nouveau partenaire
 export async function POST(request: NextRequest) {
+  const denied = await requireAdmin(request, ['editeur', 'commercial', 'rh']);
+  if (denied) return denied;
   try {
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;

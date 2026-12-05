@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { requireAdmin } from '@/lib/admin-accounts';
 
 function getSupabase(admin = false) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -22,7 +23,7 @@ export async function GET() {
           'apikey': key,
           'Authorization': `Bearer ${key}`,
         },
-        cache: 'no-store',
+        next: { revalidate: 60 },
       }
     );
 
@@ -33,7 +34,10 @@ export async function GET() {
     const settings: Record<string, string> = {};
     data.forEach(row => { settings[row.key] = row.value || ''; });
 
-    return NextResponse.json({ settings });
+    return NextResponse.json(
+      { settings },
+      { headers: { 'Cache-Control': 'public, max-age=60, stale-while-revalidate=300' } }
+    );
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
@@ -41,6 +45,8 @@ export async function GET() {
 
 // PUT — mettre à jour un ou plusieurs paramètres
 export async function PUT(request: NextRequest) {
+  const denied = await requireAdmin(request);
+  if (denied) return denied;
   try {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;

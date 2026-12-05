@@ -1,6 +1,6 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { randomBytes, scryptSync, timingSafeEqual } from "crypto";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { verifySessionToken, AdminSession } from "@/lib/admin-session";
 
 /** Ce compte ne doit jamais apparaître dans le journal de sécurité. */
@@ -52,6 +52,16 @@ export function clientIp(request: NextRequest) {
 
 export async function readSession(request: NextRequest): Promise<AdminSession | null> {
   return verifySessionToken(request.cookies.get("ofaro_admin")?.value);
+}
+
+/** Refuse l'accès si le visiteur n'est pas connecté. Un rôle listé est accepté, ainsi que l'administrateur. */
+export async function requireAdmin(request: NextRequest, roles: string[] = []) {
+  const session = await readSession(request);
+  if (!session) return NextResponse.json({ error: "Connexion requise" }, { status: 401 });
+  if (session.role !== "administrateur" && !roles.includes(session.role)) {
+    return NextResponse.json({ error: "Action non autorisée" }, { status: 403 });
+  }
+  return null;
 }
 
 export async function writeSecurityLog(entry: {
