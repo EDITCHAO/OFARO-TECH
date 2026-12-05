@@ -1,70 +1,40 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from "next/server";
+import { clientIp, getAdminSupabase, readSession, writeSecurityLog } from "@/lib/admin-accounts";
 
 export async function POST(request: NextRequest) {
-  try {
-    const body = await request.json();
-    const { to, clientName, subject, reply } = body;
-
-    // Validation
-    if (!to || !reply) {
-      return NextResponse.json(
-        { error: 'Email destinataire et message sont obligatoires' },
-        { status: 400 }
-      );
-    }
-
-    // Note: Cette implémentation est un placeholder
-    // Vous devrez intégrer un service d'envoi d'emails comme:
-    // - Resend
-    // - SendGrid
-    // - AWS SES
-    // - Nodemailer
-
-    // Exemple avec Resend (à adapter selon votre service):
-    /*
-    const { Resend } = await import('resend');
-    const resend = new Resend(process.env.RESEND_API_KEY);
-
-    await resend.emails.send({
-      from: 'OFARO TECH <contact@ofaro-tech.com>',
-      to: [to],
-      subject: `Re: ${subject}`,
-      html: `
-        <div style="font-family: Arial, sans-serif; padding: 20px;">
-          <h2 style="color: #f97316;">OFARO TECH - Réponse à votre message</h2>
-          <p>Bonjour ${clientName},</p>
-          <p style="white-space: pre-wrap;">${reply}</p>
-          <hr style="margin: 20px 0; border: none; border-top: 1px solid #e5e7eb;" />
-          <p style="color: #6b7280; font-size: 14px;">
-            OFARO TECH<br />
-            Email: contact@ofaro-tech.com<br />
-            Web: https://ofaro-tech.com
-          </p>
-        </div>
-      `
-    });
-    */
-
-    // Pour l'instant, retournons un succès simulé
-    console.log('📧 Email à envoyer:', {
-      from: 'contact@ofaro-tech.com',
-      to,
-      subject: `Re: ${subject}`,
-      reply
-    });
-
-    // TODO: Intégrer un vrai service d'envoi d'emails
-    // Pour l'instant, on simule l'envoi
-    return NextResponse.json({
-      success: true,
-      message: `Email envoyé à ${to}`
-    });
-
-  } catch (error) {
-    console.error('Erreur envoi email:', error);
-    return NextResponse.json(
-      { error: 'Erreur lors de l\'envoi de l\'email' },
-      { status: 500 }
-    );
+  const session = await readSession(request);
+  if (!session || !["administrateur", "commercial"].includes(session.role)) {
+    return NextResponse.json({ error: "Connexion requise" }, { status: 401 });
   }
+
+  const body = await request.json();
+  const reply = String(body.reply || "").trim();
+  const messageId = body.messageId;
+  if (!messageId || !reply) {
+    return NextResponse.json({ error: "Le message et la réponse sont obligatoires" }, { status: 400 });
+  }
+
+  const supabase = getAdminSupabase();
+  const now = new Date().toISOString();
+  const { error } = await supabase.from("contact_messages").update({
+    response: reply,
+    responded_at: now,
+    status: "repondue",
+    is_read: true,
+    updated_at: now,
+  }).eq("id", messageId);
+
+  if (error) return NextResponse.json({ error: "Enregistrement impossible" }, { status: 500 });
+
+  await writeSecurityLog({
+    actorName: `${session.firstName} ${session.lastName}`.trim(),
+    actorEmail: session.email,
+    role: session.role,
+    action: `Réponse enregistrée sur le message #${messageId}`,
+    module: "Messages de contact",
+    ip: clientIp(request),
+    status: "Succès",
+  });
+
+  return NextResponse.json({ success: true, emailed: false });
 }

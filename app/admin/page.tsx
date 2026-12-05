@@ -152,257 +152,24 @@ export default function AdminDashboard() {
   const refreshData = async () => {
     // Charger UNIQUEMENT depuis Supabase, pas depuis AdminStore
     try {
-      // Fonction pour normaliser les statuts de la BDD vers l'affichage
-      const normalizeStatus = (dbStatus: string): string => {
-        const statusMap: { [key: string]: string } = {
-          'nouveau': 'Nouveau',
-          'nouvelle': 'Nouveau',
-          'en_analyse': 'En analyse',
-          'en_cours': 'En cours de traitement',
-          'en_cours_de_traitement': 'En cours de traitement',
-          'traite': 'Traité',
-          'terminee': 'Traité',
-          'repondue': 'Répondue',
-          'sans_suite': 'Sans suite',
-          'rejetee': 'Sans suite',
-          'rejete': 'Sans suite',
-          'retenu': 'Retenu',
-          'acceptee': 'Retenu',
-          'refusee': 'Rejeté',
-          'en_attente': 'En analyse',
-          'archivee': 'Archivé'
-        };
-        return statusMap[dbStatus?.toLowerCase()] || dbStatus || 'Nouveau';
-      };
+      const crmResponse = await fetch('/api/admin/crm', { cache: 'no-store' });
+      if (!crmResponse.ok) throw new Error('Chargement CRM impossible');
+      const crm = await crmResponse.json();
+      setQuotes(crm.quotes || []);
+      setMessages(crm.messages || []);
+      setServiceRequests(crm.serviceRequests || []);
+      setApplications(crm.applications || []);
+      setArchivedQuotes(crm.archivedQuotes || []);
+      setArchivedMessages(crm.archivedMessages || []);
+      setArchivedServiceRequests(crm.archivedServiceRequests || []);
+      setArchivedApplications(crm.archivedApplications || []);
 
-      // Importer le client Supabase
       const { createClient } = await import('@supabase/supabase-js');
       const supabase = createClient(
         process.env.NEXT_PUBLIC_SUPABASE_URL!,
         process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
       );
 
-      // Charger les devis depuis Supabase (exclure les archivés)
-      const { data: quotesData, error: quotesError } = await supabase
-        .from('quote_requests')
-        .select('*')
-        .eq('is_archived', false)
-        .order('created_at', { ascending: false });
-
-      if (quotesError) throw quotesError;
-      
-      // Mapper les données Supabase vers le format attendu
-      const mappedQuotes = (quotesData || []).map((q: any) => ({
-        id: q.id,
-        reference: q.reference_number || `DV-${q.id}`,
-        companyName: q.company_name,
-        activityField: q.sector,
-        email: q.email,
-        phone: q.phone,
-        city: q.city,
-        contactPersonName: `${q.contact_first_name} ${q.contact_last_name}`,
-        desiredServices: typeof q.services === 'string' ? JSON.parse(q.services) : (q.services || []),
-        description: q.project_description,
-        hasLogo: q.has_logo ? 'Oui' : 'Non',
-        hasDomainName: q.has_domain ? 'Oui' : 'Non',
-        domainName: q.domain_name,
-        keyFeatures: q.key_feature,
-        expectedResult: q.expected_result,
-        budget: q.budget,
-        deliveryDate: q.desired_delivery_date,
-        status: normalizeStatus(q.status) as QuoteStatus,
-        createdAt: q.created_at,
-        isRead: q.is_read ?? false
-      }));
-      
-      // Charger les messages depuis Supabase (exclure les archivés)
-      const { data: messagesData, error: messagesError } = await supabase
-        .from('contact_messages')
-        .select('*')
-        .eq('is_archived', false)
-        .order('created_at', { ascending: false });
-
-      if (messagesError) throw messagesError;
-
-      const mappedMessages = (messagesData || []).map((m: any) => ({
-        id: m.id,
-        reference: m.reference_number || `MSG-${m.id}`,
-        name: m.full_name,
-        email: m.email,
-        phone: m.phone,
-        subject: m.subject,
-        message: m.message,
-        status: normalizeStatus(m.status) as MessageStatus,
-        isRead: m.is_read ?? false,
-        createdAt: m.created_at
-      }));
-
-      // Charger les demandes de service depuis Supabase (exclure les archivées)
-      const { data: serviceRequestsData, error: serviceRequestsError } = await supabase
-        .from('service_requests')
-        .select('*')
-        .eq('is_archived', false)
-        .order('submitted_at', { ascending: false });
-
-      if (serviceRequestsError) throw serviceRequestsError;
-
-      // Mapper les demandes de service au format attendu
-      const mappedServiceRequests = (serviceRequestsData || []).map((sr: any) => ({
-        id: sr.id,
-        name: sr.client_name,
-        email: sr.client_email,
-        phone: sr.client_phone,
-        service: sr.service_type,
-        description: sr.description,
-        message: sr.description, // Pour le modal qui cherche "message"
-        status: normalizeStatus(sr.status),
-        reference: sr.reference_number,
-        createdAt: new Date(sr.submitted_at).toLocaleDateString('fr-FR')
-      }));
-
-      const [applicationsResult, internshipsResult] = await Promise.all([
-        supabase.from('applications').select('*').eq('is_archived', false).order('submitted_at', { ascending: false }),
-        supabase.from('internship_requests').select('*').eq('is_archived', false).order('submitted_at', { ascending: false })
-      ]);
-
-      if (applicationsResult.error) throw applicationsResult.error;
-      if (internshipsResult.error) throw internshipsResult.error;
-
-      const mappedApplications = [
-        ...(internshipsResult.data || []).map((application: any) => ({
-          id: `internship-${application.id}`,
-          reference: application.reference_number || `ST-${String(application.id).padStart(3, '0')}`,
-          type: 'Stage' as const,
-          position: application.internship_type || '',
-          fullName: `${application.first_name || ''} ${application.last_name || ''}`.trim(),
-          email: application.email,
-          phone: application.phone,
-          education: application.education_level || '',
-          experience: application.internship_objectives || '',
-          cvFileName: application.cv_file_name || '',
-          cvFilePath: application.cv_file_path || '',
-          status: normalizeStatus(application.status) as ApplicationStatus,
-          createdAt: application.submitted_at
-        })),
-        ...(applicationsResult.data || []).map((application: any): JobApplicationItem => {
-          // Debug: Afficher les valeurs pour voir ce qui arrive
-          console.log('Application ID:', application.id, '| application_type:', application.application_type, '| job_offer_id:', application.job_offer_id);
-          
-          return {
-            id: `application-${application.id}`,
-            reference: application.reference_number || `APP-${String(application.id).padStart(3, '0')}`,
-            type: (application.application_type === 'offre' ? 'Offre' : 'Emploi') as 'Offre' | 'Emploi',
-            position: application.position_sought || '',
-            fullName: `${application.first_name || ''} ${application.last_name || ''}`.trim(),
-            email: application.email,
-            phone: application.phone,
-            education: application.education_level || '',
-            experience: application.professional_experience || '',
-            cvFileName: application.cv_file_name || '',
-            cvFilePath: application.cv_file_path || '',
-            status: normalizeStatus(application.status) as ApplicationStatus,
-            createdAt: application.submitted_at,
-            applicationType: application.application_type // Ajout pour différencier
-          };
-        })
-      ];
-
-      // Mettre à jour les états avec les données Supabase
-      setQuotes(mappedQuotes);
-      setMessages(mappedMessages);
-      setServiceRequests(mappedServiceRequests);
-      setApplications(mappedApplications);
-
-      // Charger les éléments archivés
-      const [archivedQuotesData, archivedMessagesData, archivedServiceData, archivedAppsData, archivedInternData] = await Promise.all([
-        supabase.from('quote_requests').select('*').eq('is_archived', true).order('created_at', { ascending: false }),
-        supabase.from('contact_messages').select('*').eq('is_archived', true).order('created_at', { ascending: false }),
-        supabase.from('service_requests').select('*').eq('is_archived', true).order('submitted_at', { ascending: false }),
-        supabase.from('applications').select('*').eq('is_archived', true).order('submitted_at', { ascending: false }),
-        supabase.from('internship_requests').select('*').eq('is_archived', true).order('submitted_at', { ascending: false })
-      ]);
-
-      // Mapper les données archivées
-      setArchivedQuotes((archivedQuotesData.data || []).map((q: any) => ({
-        id: q.id,
-        reference: q.reference_number || `DV-${q.id}`,
-        companyName: q.company_name,
-        activityField: q.sector,
-        email: q.email,
-        phone: q.phone,
-        city: q.city,
-        contactPersonName: `${q.contact_first_name} ${q.contact_last_name}`,
-        desiredServices: typeof q.services === 'string' ? JSON.parse(q.services) : (q.services || []),
-        description: q.project_description,
-        hasLogo: q.has_logo ? 'Oui' : 'Non',
-        hasDomainName: q.has_domain ? 'Oui' : 'Non',
-        domainName: q.domain_name || '',
-        keyFeatures: q.key_feature || '',
-        expectedResult: q.expected_result || '',
-        budget: q.budget || '',
-        deliveryDate: q.desired_delivery_date || '',
-        status: normalizeStatus(q.status) as QuoteStatus,
-        createdAt: q.created_at,
-        isRead: q.is_read ?? false
-      })) as QuoteRequestItem[]);
-
-      setArchivedMessages((archivedMessagesData.data || []).map((m: any) => ({
-        id: m.id,
-        reference: m.reference_number || `MSG-${m.id}`,
-        name: m.full_name,
-        email: m.email,
-        phone: m.phone,
-        subject: m.subject,
-        message: m.message,
-        status: normalizeStatus(m.status) as MessageStatus,
-        isRead: m.is_read ?? false,
-        createdAt: m.created_at
-      })) as ContactMessageItem[]);
-
-      setArchivedServiceRequests((archivedServiceData.data || []).map((sr: any) => ({
-        id: sr.id,
-        name: sr.client_name,
-        email: sr.client_email,
-        phone: sr.client_phone,
-        service: sr.service_type,
-        description: sr.description,
-        status: normalizeStatus(sr.status),
-        createdAt: sr.submitted_at
-      })));
-
-      const mappedArchivedApplications = [
-        ...(archivedInternData.data || []).map((application: any) => ({
-          id: `internship-${application.id}`,
-          reference: application.reference_number || `ST-${String(application.id).padStart(3, '0')}`,
-          type: 'Stage' as const,
-          position: application.internship_type || '',
-          fullName: `${application.first_name || ''} ${application.last_name || ''}`.trim(),
-          email: application.email,
-          phone: application.phone,
-          education: application.education_level || '',
-          experience: application.internship_objectives || '',
-          cvFileName: application.cv_file_name || '',
-          cvFilePath: application.cv_file_path || '',
-          status: normalizeStatus(application.status) as ApplicationStatus,
-          createdAt: application.submitted_at
-        })),
-        ...(archivedAppsData.data || []).map((application: any) => ({
-          id: `application-${application.id}`,
-          reference: application.reference_number || `APP-${String(application.id).padStart(3, '0')}`,
-          type: 'Emploi' as const,
-          position: application.position_sought || '',
-          fullName: `${application.first_name || ''} ${application.last_name || ''}`.trim(),
-          email: application.email,
-          phone: application.phone,
-          education: application.education_level || '',
-          experience: application.professional_experience || '',
-          cvFileName: application.cv_file_name || '',
-          cvFilePath: application.cv_file_path || '',
-          status: normalizeStatus(application.status) as ApplicationStatus,
-          createdAt: application.submitted_at
-        }))
-      ];
-      setArchivedApplications(mappedArchivedApplications as JobApplicationItem[]);
 
       // Les contenus éditoriaux restent gérés localement tant que leurs tables ne sont pas branchées.
       // Les comptes et le journal viennent de la base, pas du stockage local.
@@ -547,52 +314,27 @@ export default function AdminDashboard() {
     
     // Marquer les éléments comme lus selon le menu cliqué
     try {
-      const { createClient } = await import('@supabase/supabase-js');
-      const supabase = createClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-      );
-
-      if (menuId === 'messages') {
-        // Marquer tous les messages non lus comme lus
-        const unreadMessages = messages.filter(m => !m.isRead);
-        if (unreadMessages.length > 0) {
-          const { error } = await supabase
-            .from('contact_messages')
-            .update({ is_read: true })
-            .in('id', unreadMessages.map(m => m.id));
-          
-          if (!error) {
-            // Mettre à jour l'état local
-            setMessages(messages.map(m => ({ ...m, isRead: true })));
+      if (menuId === 'messages' || menuId === 'devis') {
+        const table = menuId === 'messages' ? 'contact_messages' : 'quote_requests';
+        const source = menuId === 'messages' ? messages : quotes;
+        const unread = source.filter((item) => !item.isRead);
+        if (unread.length > 0) {
+          const response = await fetch('/api/admin/crm', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ op: 'read', table, ids: unread.map((item) => item.id) }),
+          });
+          if (response.ok) {
+            if (menuId === 'messages') setMessages(messages.map((item) => ({ ...item, isRead: true })));
+            else setQuotes(quotes.map((item) => ({ ...item, isRead: true })));
           }
         }
-      } else if (menuId === 'devis') {
-        // Marquer tous les devis non lus comme lus
-        const unreadQuotes = quotes.filter(q => !q.isRead);
-        if (unreadQuotes.length > 0) {
-          const { error } = await supabase
-            .from('quote_requests')
-            .update({ is_read: true })
-            .in('id', unreadQuotes.map(q => q.id));
-          
-          if (!error) {
-            // Mettre à jour l'état local
-            setQuotes(quotes.map(q => ({ ...q, isRead: true })));
-          }
-        }
-      } else if (menuId === 'demandes-service') {
-        // Pour les demandes de service, on ne change PAS automatiquement le statut
-        // L'admin doit le faire manuellement
       }
-      // Pas besoin de marquer les candidatures comme lues : le badge compte les statuts
-      // "Nouveau" (non traités), qui doivent être changés manuellement par l'admin.
     } catch (error) {
       console.error('Erreur lors du marquage comme lu:', error);
     }
   };
 
-  // Fonction de gestion du tri
   const handleSort = (field: string) => {
     if (sortField === field) {
       setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
@@ -602,248 +344,128 @@ export default function AdminDashboard() {
     }
   };
 
-  // Fonctions d'archivage (remplacent la suppression)
+  const patchCrm = async (body: Record<string, unknown>) => {
+    const response = await fetch('/api/admin/crm', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error('Mise à jour impossible');
+  };
+
   const handleArchiveQuote = async (id: string, ref: string) => {
-    if (window.confirm(`Voulez-vous archiver le devis ${ref} ?`)) {
-      try {
-        const { createClient } = await import('@supabase/supabase-js');
-        const supabase = createClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-        );
-        
-        const { error } = await supabase
-          .from('quote_requests')
-          .update({ is_archived: true, updated_at: new Date().toISOString() })
-          .eq('id', id);
-        
-        if (error) throw error;
-        
-        refreshData();
-        showToast('Devis archivé avec succès', 'success');
-      } catch (error) {
-        console.error('Erreur archivage:', error);
-        showToast('Erreur lors de l\'archivage', 'error');
-      }
+    if (!window.confirm(`Voulez-vous archiver le devis ${ref} ?`)) return;
+    try {
+      await patchCrm({ op: 'archive', table: 'quote_requests', id, archived: true });
+      refreshData();
+      showToast('Devis archivé avec succès', 'success');
+    } catch (error) {
+      console.error('Erreur archivage:', error);
+      showToast("Erreur lors de l'archivage", 'error');
     }
   };
 
   const handleArchiveMessage = async (id: string, name: string) => {
-    if (window.confirm(`Voulez-vous archiver le message de ${name} ?`)) {
-      try {
-        const { createClient } = await import('@supabase/supabase-js');
-        const supabase = createClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-        );
-        
-        const { error } = await supabase
-          .from('contact_messages')
-          .update({ is_archived: true, updated_at: new Date().toISOString() })
-          .eq('id', id);
-        
-        if (error) throw error;
-        
-        refreshData();
-        showToast('Message archivé avec succès', 'success');
-      } catch (error) {
-        console.error('Erreur archivage:', error);
-        showToast('Erreur lors de l\'archivage', 'error');
-      }
+    if (!window.confirm(`Voulez-vous archiver le message de ${name} ?`)) return;
+    try {
+      await patchCrm({ op: 'archive', table: 'contact_messages', id, archived: true });
+      refreshData();
+      showToast('Message archivé avec succès', 'success');
+    } catch (error) {
+      console.error('Erreur archivage:', error);
+      showToast("Erreur lors de l'archivage", 'error');
     }
   };
 
   const handleArchiveApplication = async (id: string, name: string) => {
-    if (window.confirm(`Voulez-vous archiver la candidature de ${name} ?`)) {
-      try {
-        // Extraire le vrai ID et la table
-        const [type, realId] = id.split('-');
-        const tableName = type === 'application' ? 'applications' : 'internship_requests';
-        
-        const { createClient } = await import('@supabase/supabase-js');
-        const supabase = createClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-        );
-        
-        const { error } = await supabase
-          .from(tableName)
-          .update({ is_archived: true, updated_at: new Date().toISOString() })
-          .eq('id', realId);
-        
-        if (error) throw error;
-        
-        refreshData();
-        showToast('Candidature archivée avec succès', 'success');
-      } catch (error) {
-        console.error('Erreur archivage:', error);
-        showToast('Erreur lors de l\'archivage', 'error');
-      }
+    if (!window.confirm(`Voulez-vous archiver la candidature de ${name} ?`)) return;
+    try {
+      await patchCrm({ op: 'archive', table: id.startsWith('internship-') ? 'internship_requests' : 'applications', id, archived: true });
+      refreshData();
+      showToast('Candidature archivée avec succès', 'success');
+    } catch (error) {
+      console.error('Erreur archivage:', error);
+      showToast("Erreur lors de l'archivage", 'error');
     }
   };
 
   const handleArchiveServiceRequest = async (id: string, name: string) => {
-    if (window.confirm(`Voulez-vous archiver la demande de service de ${name} ?`)) {
-      try {
-        const { createClient } = await import('@supabase/supabase-js');
-        const supabase = createClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-        );
-        
-        const { error } = await supabase
-          .from('service_requests')
-          .update({ is_archived: true, updated_at: new Date().toISOString() })
-          .eq('id', id);
-        
-        if (error) throw error;
-        
-        refreshData();
-        showToast('Demande de service archivée avec succès', 'success');
-      } catch (error) {
-        console.error('Erreur archivage:', error);
-        showToast('Erreur lors de l\'archivage', 'error');
-      }
+    if (!window.confirm(`Voulez-vous archiver la demande de service de ${name} ?`)) return;
+    try {
+      await patchCrm({ op: 'archive', table: 'service_requests', id, archived: true });
+      refreshData();
+      showToast('Demande de service archivée avec succès', 'success');
+    } catch (error) {
+      console.error('Erreur archivage:', error);
+      showToast("Erreur lors de l'archivage", 'error');
     }
   };
 
-  // Fonctions de restauration
   const handleRestoreQuote = async (id: string, ref: string) => {
-    if (window.confirm(`Voulez-vous restaurer le devis ${ref} ?`)) {
-      try {
-        const { createClient } = await import('@supabase/supabase-js');
-        const supabase = createClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-        );
-        
-        const { error } = await supabase
-          .from('quote_requests')
-          .update({ is_archived: false, updated_at: new Date().toISOString() })
-          .eq('id', id);
-        
-        if (error) throw error;
-        
-        refreshData();
-        showToast('Devis restauré avec succès', 'success');
-      } catch (error) {
-        console.error('Erreur restauration:', error);
-        showToast('Erreur lors de la restauration', 'error');
-      }
+    if (!window.confirm(`Voulez-vous restaurer le devis ${ref} ?`)) return;
+    try {
+      await patchCrm({ op: 'archive', table: 'quote_requests', id, archived: false });
+      refreshData();
+      showToast('Devis restauré avec succès', 'success');
+    } catch (error) {
+      console.error('Erreur restauration:', error);
+      showToast('Erreur lors de la restauration', 'error');
     }
   };
 
   const handleRestoreMessage = async (id: string, name: string) => {
-    if (window.confirm(`Voulez-vous restaurer le message de ${name} ?`)) {
-      try {
-        const { createClient } = await import('@supabase/supabase-js');
-        const supabase = createClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-        );
-        
-        const { error } = await supabase
-          .from('contact_messages')
-          .update({ is_archived: false, updated_at: new Date().toISOString() })
-          .eq('id', id);
-        
-        if (error) throw error;
-        
-        refreshData();
-        showToast('Message restauré avec succès', 'success');
-      } catch (error) {
-        console.error('Erreur restauration:', error);
-        showToast('Erreur lors de la restauration', 'error');
-      }
+    if (!window.confirm(`Voulez-vous restaurer le message de ${name} ?`)) return;
+    try {
+      await patchCrm({ op: 'archive', table: 'contact_messages', id, archived: false });
+      refreshData();
+      showToast('Message restauré avec succès', 'success');
+    } catch (error) {
+      console.error('Erreur restauration:', error);
+      showToast('Erreur lors de la restauration', 'error');
     }
   };
 
   const handleRestoreApplication = async (id: string, name: string) => {
-    if (window.confirm(`Voulez-vous restaurer la candidature de ${name} ?`)) {
-      try {
-        const [type, realId] = id.split('-');
-        const tableName = type === 'application' ? 'applications' : 'internship_requests';
-        
-        const { createClient } = await import('@supabase/supabase-js');
-        const supabase = createClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-        );
-        
-        const { error } = await supabase
-          .from(tableName)
-          .update({ is_archived: false, updated_at: new Date().toISOString() })
-          .eq('id', realId);
-        
-        if (error) throw error;
-        
-        refreshData();
-        showToast('Candidature restaurée avec succès', 'success');
-      } catch (error) {
-        console.error('Erreur restauration:', error);
-        showToast('Erreur lors de la restauration', 'error');
-      }
+    if (!window.confirm(`Voulez-vous restaurer la candidature de ${name} ?`)) return;
+    try {
+      await patchCrm({ op: 'archive', table: id.startsWith('internship-') ? 'internship_requests' : 'applications', id, archived: false });
+      refreshData();
+      showToast('Candidature restaurée avec succès', 'success');
+    } catch (error) {
+      console.error('Erreur restauration:', error);
+      showToast('Erreur lors de la restauration', 'error');
     }
   };
 
   const handleRestoreServiceRequest = async (id: string, name: string) => {
-    if (window.confirm(`Voulez-vous restaurer la demande de service de ${name} ?`)) {
-      try {
-        const { createClient } = await import('@supabase/supabase-js');
-        const supabase = createClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-        );
-        
-        const { error } = await supabase
-          .from('service_requests')
-          .update({ is_archived: false, updated_at: new Date().toISOString() })
-          .eq('id', id);
-        
-        if (error) throw error;
-        
-        refreshData();
-        showToast('Demande de service restaurée avec succès', 'success');
-      } catch (error) {
-        console.error('Erreur restauration:', error);
-        showToast('Erreur lors de la restauration', 'error');
-      }
+    if (!window.confirm(`Voulez-vous restaurer la demande de service de ${name} ?`)) return;
+    try {
+      await patchCrm({ op: 'archive', table: 'service_requests', id, archived: false });
+      refreshData();
+      showToast('Demande de service restaurée avec succès', 'success');
+    } catch (error) {
+      console.error('Erreur restauration:', error);
+      showToast('Erreur lors de la restauration', 'error');
     }
   };
 
-  // Fonctions de suppression définitive
   const handleDeleteArchived = async (table: string, id: string, itemName: string) => {
-    if (window.confirm(`⚠️ ATTENTION: Voulez-vous SUPPRIMER DÉFINITIVEMENT ${itemName} ? Cette action est irréversible.`)) {
-      try {
-        const { createClient } = await import('@supabase/supabase-js');
-        const supabase = createClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-        );
-
-        const { error } = await supabase
-          .from(table)
-          .delete()
-          .eq('id', id);
-
-        if (error) throw error;
-
-        // Mettre à jour l'état local selon la table
-        if (table === 'quote_requests') {
-          setArchivedQuotes(archivedQuotes.filter(q => q.id !== id));
-        } else if (table === 'contact_messages') {
-          setArchivedMessages(archivedMessages.filter(m => m.id !== id));
-        } else if (table === 'service_requests') {
-          setArchivedServiceRequests(archivedServiceRequests.filter(sr => sr.id !== id));
-        } else if (table === 'applications' || table === 'internship_requests') {
-          setArchivedApplications(archivedApplications.filter(a => a.id !== id));
-        }
-
-        showToast(`${itemName} supprimé définitivement`, 'success');
-      } catch (error) {
-        console.error('Erreur suppression:', error);
-        showToast('Erreur lors de la suppression', 'error');
-      }
+    if (!window.confirm(`Voulez-vous supprimer définitivement ${itemName} ? Cette action est irréversible.`)) return;
+    try {
+      const response = await fetch('/api/admin/crm', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ table, ids: [id] }),
+      });
+      if (!response.ok) throw new Error('Suppression impossible');
+      if (table === 'quote_requests') setArchivedQuotes(archivedQuotes.filter((item) => item.id !== id));
+      else if (table === 'contact_messages') setArchivedMessages(archivedMessages.filter((item) => item.id !== id));
+      else if (table === 'service_requests') setArchivedServiceRequests(archivedServiceRequests.filter((item) => item.id !== id));
+      else setArchivedApplications(archivedApplications.filter((item) => item.id !== id));
+      showToast(`${itemName} supprimé définitivement`, 'success');
+    } catch (error) {
+      console.error('Erreur suppression:', error);
+      showToast('Erreur lors de la suppression', 'error');
     }
   };
 
@@ -852,83 +474,34 @@ export default function AdminDashboard() {
       showToast('Aucun élément sélectionné', 'error');
       return;
     }
-
-    if (window.confirm(`⚠️ ATTENTION: Voulez-vous SUPPRIMER DÉFINITIVEMENT ${selectedArchives.length} éléments ? Cette action est irréversible.`)) {
-      try {
-        const { createClient} = await import('@supabase/supabase-js');
-        const supabase = createClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-        );
-
-        // Déterminer la table selon la catégorie
-        let table = '';
-        if (archiveCategory === 'devis') table = 'quote_requests';
-        else if (archiveCategory === 'messages') table = 'contact_messages';
-        else if (archiveCategory === 'services') table = 'service_requests';
-        else if (archiveCategory === 'candidatures') table = 'applications';
-
-        const { error } = await supabase
-          .from(table)
-          .delete()
-          .in('id', selectedArchives);
-
-        if (error) throw error;
-
-        // Mettre à jour l'état local
-        if (archiveCategory === 'devis') {
-          setArchivedQuotes(archivedQuotes.filter(q => !selectedArchives.includes(q.id)));
-        } else if (archiveCategory === 'messages') {
-          setArchivedMessages(archivedMessages.filter(m => !selectedArchives.includes(m.id)));
-        } else if (archiveCategory === 'services') {
-          setArchivedServiceRequests(archivedServiceRequests.filter(sr => !selectedArchives.includes(sr.id)));
-        } else if (archiveCategory === 'candidatures') {
-          setArchivedApplications(archivedApplications.filter(a => !selectedArchives.includes(a.id)));
-        }
-
-        showToast(`${selectedArchives.length} éléments supprimés`, 'success');
-        setSelectedArchives([]);
-      } catch (error) {
-        console.error('Erreur suppression multiple:', error);
-        showToast('Erreur lors de la suppression', 'error');
-      }
+    if (!window.confirm(`Voulez-vous supprimer définitivement ${selectedArchives.length} éléments ? Cette action est irréversible.`)) return;
+    const table = archiveCategory === 'devis' ? 'quote_requests'
+      : archiveCategory === 'messages' ? 'contact_messages'
+      : archiveCategory === 'services' ? 'service_requests'
+      : 'applications';
+    try {
+      const response = await fetch('/api/admin/crm', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ table, ids: selectedArchives }),
+      });
+      if (!response.ok) throw new Error('Suppression impossible');
+      if (archiveCategory === 'devis') setArchivedQuotes(archivedQuotes.filter((item) => !selectedArchives.includes(item.id)));
+      else if (archiveCategory === 'messages') setArchivedMessages(archivedMessages.filter((item) => !selectedArchives.includes(item.id)));
+      else if (archiveCategory === 'services') setArchivedServiceRequests(archivedServiceRequests.filter((item) => !selectedArchives.includes(item.id)));
+      else setArchivedApplications(archivedApplications.filter((item) => !selectedArchives.includes(item.id)));
+      showToast(`${selectedArchives.length} éléments supprimés`, 'success');
+      setSelectedArchives([]);
+    } catch (error) {
+      console.error('Erreur suppression multiple:', error);
+      showToast('Erreur lors de la suppression', 'error');
     }
   };
 
   const handleUpdateServiceRequestStatus = async (id: string, newStatus: string) => {
     try {
-      const { createClient } = await import('@supabase/supabase-js');
-      const supabase = createClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-      );
-
-      // Mapping depuis l'interface vers la BDD
-      const statusToDb: { [key: string]: string } = {
-        'Nouveau': 'nouvelle',
-        'En analyse': 'en_analyse',
-        'En cours de traitement': 'en_cours',
-        'Traité': 'terminee',
-        'Sans suite': 'rejetee'
-      };
-      
-      const dbStatus = statusToDb[newStatus] || 'nouvelle';
-      
-      const { error } = await supabase
-        .from('service_requests')
-        .update({ 
-          status: dbStatus,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', id);
-      
-      if (error) throw error;
-      
-      // Mettre à jour l'état local (serviceRequests est typé any[], pas de cast nécessaire)
-      const updated = serviceRequests.map(sr => 
-        sr.id === id ? { ...sr, status: newStatus } : sr
-      );
-      setServiceRequests(updated);
+      await patchCrm({ op: 'status', table: 'service_requests', id, status: newStatus });
+      setServiceRequests(serviceRequests.map((item) => item.id === id ? { ...item, status: newStatus } : item));
       showToast(`Statut mis à jour : ${newStatus}`, 'success');
     } catch (error) {
       console.error('Erreur mise à jour statut:', error);
@@ -938,30 +511,8 @@ export default function AdminDashboard() {
 
   const handleUpdateQuoteStatus = async (id: string, newStatus: string) => {
     try {
-      const { createClient } = await import('@supabase/supabase-js');
-      const supabase = createClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-      );
-
-      // Convertir le statut de l'interface vers la BDD
-      const dbStatus = newStatus.toLowerCase().replace(/ /g, '_').replace(/é/g, 'e');
-      
-      const { error } = await supabase
-        .from('quote_requests')
-        .update({ 
-          status: dbStatus,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', id);
-      
-      if (error) throw error;
-      
-      // Mettre à jour l'état local
-      const updated = quotes.map(q => 
-        q.id === id ? { ...q, status: newStatus as QuoteStatus } : q
-      );
-      setQuotes(updated);
+      await patchCrm({ op: 'status', table: 'quote_requests', id, status: newStatus });
+      setQuotes(quotes.map((item) => item.id === id ? { ...item, status: newStatus as QuoteStatus } : item));
       showToast(`Statut mis à jour : ${newStatus}`, 'success');
     } catch (error) {
       console.error('Erreur mise à jour statut devis:', error);
@@ -971,30 +522,8 @@ export default function AdminDashboard() {
 
   const handleUpdateMessageStatus = async (id: string, newStatus: string) => {
     try {
-      const { createClient } = await import('@supabase/supabase-js');
-      const supabase = createClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-      );
-
-      // Convertir le statut de l'interface vers la BDD
-      const dbStatus = newStatus.toLowerCase().replace(/ /g, '_').replace(/é/g, 'e');
-      
-      const { error } = await supabase
-        .from('contact_messages')
-        .update({ 
-          status: dbStatus,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', id);
-      
-      if (error) throw error;
-      
-      // Mettre à jour l'état local
-      const updated = messages.map(m => 
-        m.id === id ? { ...m, status: newStatus as MessageStatus } : m
-      );
-      setMessages(updated);
+      await patchCrm({ op: 'status', table: 'contact_messages', id, status: newStatus });
+      setMessages(messages.map((item) => item.id === id ? { ...item, status: newStatus as MessageStatus } : item));
       showToast(`Statut mis à jour : ${newStatus}`, 'success');
     } catch (error) {
       console.error('Erreur mise à jour statut message:', error);
@@ -1007,80 +536,34 @@ export default function AdminDashboard() {
       showToast('Veuillez saisir une réponse', 'error');
       return;
     }
-
     try {
-      // Envoyer l'email via l'API
       const response = await fetch('/api/contact/reply', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to: clientEmail,
-          clientName,
-          subject,
-          reply
-        })
+        body: JSON.stringify({ messageId, reply }),
       });
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || 'Erreur lors de l\'envoi');
-      }
-
-      // Mettre à jour le statut à "Répondue"
-      await handleUpdateMessageStatus(messageId, 'Répondue');
-
-      showToast(`Réponse envoyée à ${clientEmail}`, 'success');
-      setEmailReply(''); // Réinitialiser le champ
+      if (!response.ok) throw new Error('Enregistrement impossible');
+      setMessages(messages.map((item) => item.id === messageId ? { ...item, status: 'Répondue' as MessageStatus } : item));
+      const mailto = `mailto:${clientEmail}?subject=${encodeURIComponent(`Re: ${subject}`)}&body=${encodeURIComponent(`Bonjour ${clientName},\n\n${reply.trim()}\n\nOFARO TECH`)}`;
+      window.location.href = mailto;
+      showToast('Réponse enregistrée. Votre messagerie s\'ouvre pour l\'envoyer.', 'success');
+      setEmailReply('');
       setIsModalOpen(false);
     } catch (error) {
-      console.error('Erreur envoi réponse:', error);
-      showToast('Erreur lors de l\'envoi de la réponse', 'error');
+      console.error('Erreur réponse message:', error);
+      showToast("La réponse n'a pas pu être enregistrée", 'error');
     }
   };
 
   const handleUpdateApplicationStatus = async (id: string, newStatus: string) => {
     try {
-      console.log('🔄 Mise à jour candidature:', { id, newStatus });
-      
-      const { createClient } = await import('@supabase/supabase-js');
-      const supabase = createClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-      );
-
-      // Convertir le statut de l'interface vers la BDD
-      const dbStatus = newStatus.toLowerCase().replace(/ /g, '_').replace(/é/g, 'e');
-      
-      console.log('📝 Statut converti:', { newStatus, dbStatus });
-      
-      // Extraire le vrai ID et la table
-      // id peut être "application-123" ou "internship-456"
-      const [type, realId] = id.split('-');
-      const tableName = type === 'application' ? 'applications' : 'internship_requests';
-      
-      console.log('🔍 Table et ID:', { type, realId, tableName });
-      
-      const { error } = await supabase
-        .from(tableName)
-        .update({ 
-          status: dbStatus,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', realId);
-      
-      if (error) {
-        console.error('❌ Erreur Supabase:', error);
-        throw error;
-      }
-      
-      console.log('✅ Mise à jour réussie dans Supabase');
-      
-      // Mettre à jour l'état local
-      const updated = applications.map(app => 
-        app.id === id ? { ...app, status: newStatus as ApplicationStatus } : app
-      );
-      setApplications(updated);
+      await patchCrm({
+        op: 'status',
+        table: id.startsWith('internship-') ? 'internship_requests' : 'applications',
+        id,
+        status: newStatus,
+      });
+      setApplications(applications.map((item) => item.id === id ? { ...item, status: newStatus as ApplicationStatus } : item));
       showToast(`Statut mis à jour : ${newStatus}`, 'success');
     } catch (error) {
       console.error('Erreur mise à jour statut candidature:', error);
@@ -1733,11 +1216,12 @@ export default function AdminDashboard() {
                             {canAccess("devis") ? (
                               <select
                                 value={q.status}
-                                onChange={e => { AdminStore.updateQuoteStatus(q.id, e.target.value as QuoteStatus); showToast(`Statut ${q.reference} : ${e.target.value}`); }}
+                                onChange={e => handleUpdateQuoteStatus(q.id, e.target.value)}
                                 className={`${c.select} text-xs rounded-lg px-2 py-1 text-sm`}
                               >
                                 <option>Nouveau</option>
-                                <option>En cours</option>
+                                <option>En analyse</option>
+                                <option>En cours de traitement</option>
                                 <option>Traité</option>
                                 <option>Sans suite</option>
                               </select>
@@ -2685,23 +2169,15 @@ export default function AdminDashboard() {
                           <td className="py-3.5 px-4 text-xs text-gray-600">{app.education}</td>
                           <td className="py-3.5 px-4 text-xs text-gray-400">{app.createdAt}</td>
                           <td className="py-3.5 px-4">
-                            {app.type === 'Offre' ? (
-                              // Badge fixe simple pour les candidatures aux offres
-                              <span className="px-3 py-1.5 rounded-lg bg-blue-100 text-blue-700 text-xs font-bold">
-                                OFFRE
-                              </span>
-                            ) : (
-                              // Menu déroulant pour les candidatures spontanées
-                              <select value={app.status} onChange={e => handleUpdateApplicationStatus(app.id, e.target.value)}
-                                className={`${c.select} text-xs rounded-lg px-2 py-1`}>
-                                <option>Nouvelle</option>
-                                <option>En analyse</option>
-                                <option>En cours de traitement</option>
-                                <option>Retenu</option>
-                                <option>Rejeté</option>
-                                <option>Sans suite</option>
-                              </select>
-                            )}
+                            <select value={app.status} onChange={e => handleUpdateApplicationStatus(app.id, e.target.value)}
+                              className={`${c.select} text-xs rounded-lg px-2 py-1`}>
+                              <option>Nouveau</option>
+                              <option>En analyse</option>
+                              <option>En cours de traitement</option>
+                              <option>Retenu</option>
+                              <option>Rejeté</option>
+                              <option>Sans suite</option>
+                            </select>
                           </td>
                           <td className="py-3.5 px-4 text-right">
                             <div className="flex items-center justify-end gap-2">
@@ -2819,7 +2295,7 @@ export default function AdminDashboard() {
               {/* Onglets de catégories */}
               <div className={`flex flex-wrap gap-2 ${c.card} p-3 border ${c.border} rounded-2xl`}>
                 <button
-                  onClick={() => setArchiveCategory("devis")}
+                  onClick={() => { setArchiveCategory("devis"); setSelectedArchives([]); }}
                   className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${
                     archiveCategory === "devis"
                       ? "bg-orange-500 text-white shadow"
@@ -2830,7 +2306,7 @@ export default function AdminDashboard() {
                   Devis ({archivedQuotes.length})
                 </button>
                 <button
-                  onClick={() => setArchiveCategory("services")}
+                  onClick={() => { setArchiveCategory("services"); setSelectedArchives([]); }}
                   className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${
                     archiveCategory === "services"
                       ? "bg-orange-500 text-white shadow"
@@ -2841,7 +2317,7 @@ export default function AdminDashboard() {
                   Services ({archivedServiceRequests.length})
                 </button>
                 <button
-                  onClick={() => setArchiveCategory("messages")}
+                  onClick={() => { setArchiveCategory("messages"); setSelectedArchives([]); }}
                   className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${
                     archiveCategory === "messages"
                       ? "bg-orange-500 text-white shadow"
@@ -2852,7 +2328,7 @@ export default function AdminDashboard() {
                   Messages ({archivedMessages.length})
                 </button>
                 <button
-                  onClick={() => setArchiveCategory("candidatures")}
+                  onClick={() => { setArchiveCategory("candidatures"); setSelectedArchives([]); }}
                   className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${
                     archiveCategory === "candidatures"
                       ? "bg-orange-500 text-white shadow"
@@ -2983,12 +2459,20 @@ export default function AdminDashboard() {
                               <td className="py-3 px-4"><span className={`px-2 py-1 rounded-full text-xs ${getStatusColor(request.status)}`}>{request.status}</span></td>
                               <td className="py-3 px-4 text-xs text-gray-400">{request.createdAt}</td>
                               <td className="py-3 px-4 text-right">
-                                <button
-                                  onClick={() => handleRestoreServiceRequest(request.id, request.name)}
-                                  className="px-3 py-1.5 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 text-xs font-semibold transition flex items-center gap-1 ml-auto"
-                                  title="Restaurer">
-                                  <FaSync /> Restaurer
-                                </button>
+                                <div className="flex items-center justify-end gap-2">
+                                  <button
+                                    onClick={() => handleRestoreServiceRequest(request.id, request.name)}
+                                    className="px-3 py-1.5 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 text-xs font-semibold transition flex items-center gap-1"
+                                    title="Restaurer">
+                                    <FaSync /> Restaurer
+                                  </button>
+                                  <button
+                                    onClick={() => handleDeleteArchived('service_requests', request.id, request.name)}
+                                    className="px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold transition"
+                                    title="Supprimer définitivement">
+                                    <FaTrash />
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -3029,12 +2513,20 @@ export default function AdminDashboard() {
                               <td className="py-3 px-4"><span className={`px-2 py-1 rounded-full text-xs ${getStatusColor(msg.status)}`}>{msg.status}</span></td>
                               <td className="py-3 px-4 text-xs text-gray-400">{msg.createdAt}</td>
                               <td className="py-3 px-4 text-right">
-                                <button
-                                  onClick={() => handleRestoreMessage(msg.id, msg.name)}
-                                  className="px-3 py-1.5 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 text-xs font-semibold transition flex items-center gap-1 ml-auto"
-                                  title="Restaurer">
-                                  <FaSync /> Restaurer
-                                </button>
+                                <div className="flex items-center justify-end gap-2">
+                                  <button
+                                    onClick={() => handleRestoreMessage(msg.id, msg.name)}
+                                    className="px-3 py-1.5 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 text-xs font-semibold transition flex items-center gap-1"
+                                    title="Restaurer">
+                                    <FaSync /> Restaurer
+                                  </button>
+                                  <button
+                                    onClick={() => handleDeleteArchived('contact_messages', msg.id, msg.reference)}
+                                    className="px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold transition"
+                                    title="Supprimer définitivement">
+                                    <FaTrash />
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -3081,12 +2573,20 @@ export default function AdminDashboard() {
                               <td className="py-3 px-4"><span className={`px-2 py-1 rounded-full text-xs ${getStatusColor(app.status)}`}>{app.status}</span></td>
                               <td className="py-3 px-4 text-xs text-gray-400">{app.createdAt}</td>
                               <td className="py-3 px-4 text-right">
-                                <button
-                                  onClick={() => handleRestoreApplication(app.id, app.fullName)}
-                                  className="px-3 py-1.5 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 text-xs font-semibold transition flex items-center gap-1 ml-auto"
-                                  title="Restaurer">
-                                  <FaSync /> Restaurer
-                                </button>
+                                <div className="flex items-center justify-end gap-2">
+                                  <button
+                                    onClick={() => handleRestoreApplication(app.id, app.fullName)}
+                                    className="px-3 py-1.5 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 text-xs font-semibold transition flex items-center gap-1"
+                                    title="Restaurer">
+                                    <FaSync /> Restaurer
+                                  </button>
+                                  <button
+                                    onClick={() => handleDeleteArchived(app.id.startsWith('internship-') ? 'internship_requests' : 'applications', app.id, app.reference)}
+                                    className="px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold transition"
+                                    title="Supprimer définitivement">
+                                    <FaTrash />
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -3590,9 +3090,9 @@ export default function AdminDashboard() {
                 <div className="flex items-center justify-between pt-2">
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-gray-700">Modifier le statut :</span>
-                    <select value={selectedItem.status} onChange={e => { AdminStore.updateQuoteStatus(selectedItem.id, e.target.value as QuoteStatus); setSelectedItem({ ...selectedItem, status: e.target.value }); showToast(`Statut mis à jour : ${e.target.value}`); }}
+                    <select value={selectedItem.status} onChange={e => { handleUpdateQuoteStatus(selectedItem.id, e.target.value); setSelectedItem({ ...selectedItem, status: e.target.value }); }}
                       className={`${c.select} text-xs rounded-lg px-3 py-1.5`}>
-                      <option>Nouveau</option><option>En cours</option><option>Traité</option><option>Sans suite</option>
+                      <option>Nouveau</option><option>En analyse</option><option>En cours de traitement</option><option>Traité</option><option>Sans suite</option>
                     </select>
                   </div>
                   <div className="flex items-center gap-2">
@@ -3658,18 +3158,15 @@ export default function AdminDashboard() {
                     <span className="font-semibold text-gray-700 text-xs">Statut :</span>
                     <select 
                       value={selectedItem.status || "Nouveau"} 
-                      onChange={e => { 
-                        const updated = serviceRequests.map(sr => 
-                          sr.id === selectedItem.id ? { ...sr, status: e.target.value } : sr
-                        );
-                        setServiceRequests(updated);
-                        setSelectedItem({ ...selectedItem, status: e.target.value }); 
-                        showToast(`Statut mis à jour : ${e.target.value}`); 
+                      onChange={e => {
+                        handleUpdateServiceRequestStatus(selectedItem.id, e.target.value);
+                        setSelectedItem({ ...selectedItem, status: e.target.value });
                       }}
                       className={`${c.select} text-xs rounded-lg px-3 py-1.5`}
                     >
                       <option>Nouveau</option>
-                      <option>En cours</option>
+                      <option>En analyse</option>
+                      <option>En cours de traitement</option>
                       <option>Traité</option>
                       <option>Sans suite</option>
                     </select>

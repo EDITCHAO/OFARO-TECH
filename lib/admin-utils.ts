@@ -86,6 +86,8 @@ export function getStatusColor(status: string): string {
     'new': 'bg-blue-100 text-blue-800',
     'Nouvelle': 'bg-blue-100 text-blue-800',
     'En cours': 'bg-yellow-100 text-yellow-800',
+    'En cours de traitement': 'bg-yellow-100 text-yellow-800',
+    'Répondue': 'bg-green-100 text-green-800',
     'in_progress': 'bg-yellow-100 text-yellow-800',
     'En analyse': 'bg-purple-100 text-purple-800',
     'Traité': 'bg-green-100 text-green-800',

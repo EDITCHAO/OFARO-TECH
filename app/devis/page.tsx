@@ -1,8 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Header from "@/components/layout/Header";
-import Footer from "@/components/layout/Footer";
 import { FaPaperPlane, FaCheckCircle } from "react-icons/fa";
 import { SERVICES } from "@/lib/constants";
 
@@ -70,11 +68,12 @@ export default function QuotePage() {
       });
 
       // 2. Afficher le message de succès
-      const reference = (supabaseResult.success && supabaseResult.reference) 
-        ? supabaseResult.reference 
-        : `DV-${Date.now().toString().slice(-6)}`;
+      if (!supabaseResult.success || !supabaseResult.reference) {
+        alert("L'envoi n'a pas abouti. Vérifiez les champs et réessayez.");
+        return;
+      }
 
-      alert(`✅ Votre demande de devis (${reference}) a été envoyée avec succès !\n\nNotre équipe commerciale vous recontactera sous 24h ouvrées.`);
+      alert(`✅ Votre demande de devis (${supabaseResult.reference}) a été envoyée avec succès !\n\nNotre équipe commerciale vous recontactera sous 24h ouvrées.`);
       
       // Reset form
       setFormData({
@@ -96,15 +95,13 @@ export default function QuotePage() {
       });
     } catch (err) {
       console.error("Erreur lors de l'enregistrement du devis:", err);
-      alert("✅ Votre demande de devis a été enregistrée ! Nous vous recontactons sous 24h.");
+      alert("L'envoi n'a pas abouti. Réessayez dans un instant.");
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <>
-      <Header />
       <main>
         {/* Hero Section */}
         <section className="pt-32 pb-16 bg-gradient-to-br from-primary/10 via-background to-background-secondary">
@@ -458,7 +455,5 @@ export default function QuotePage() {
           </div>
         </section>
       </main>
-      <Footer />
-    </>
   );
 }

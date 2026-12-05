@@ -41,34 +41,19 @@ export async function saveQuoteToSupabase(data: {
       throw new Error('Supabase non configuré - fallback local');
     }
 
-    const { data: result, error } = await supabase
-      .from('quote_requests')
-      .insert([{
-        company_name: data.company_name,
-        sector: data.activity_field || null,
-        email: data.email,
-        phone: data.phone || '',
-        city: data.city || null,
-        services: JSON.stringify(data.desired_services || []),
-        project_description: data.description || '',
-        has_logo: data.has_logo === 'Oui',
-        has_domain: data.has_domain_name === 'Oui',
-        key_feature: data.key_features || null,
-        expected_result: data.expected_result || null,
-        budget: data.budget || null,
-        contact_first_name: data.contact_person_name?.split(' ')[0] || '',
-        contact_last_name: data.contact_person_name?.split(' ').slice(1).join(' ') || data.contact_person_name?.split(' ')[0] || '',
-        desired_delivery_date: data.delivery_date || null,
-        status: 'nouveau'
-      }])
-      .select()
-      .single();
-
-    if (error) throw error;
-    return { success: true, reference: result.reference, data: result };
+    const response = await fetch('/api/quotes/request', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) {
+      return { success: false, error: result.error || 'Envoi impossible' };
+    }
+    return { success: true, reference: result.reference as string };
   } catch (err) {
-    console.warn('Supabase indisponible, enregistrement local:', err);
-    return { success: false, fallback: true };
+    console.warn('Envoi du devis impossible:', err);
+    return { success: false, error: 'Envoi impossible' };
   }
 }
 
