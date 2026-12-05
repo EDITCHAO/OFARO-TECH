@@ -110,6 +110,24 @@ export default function AdminDashboard() {
   const [seo, setSeo] = useState<SEOSettingItem[]>([]);
   const [pages, setPages] = useState<PageContentItem[]>([]);
   const [logs, setLogs] = useState<LogItem[]>([]);
+  const [sessionUser, setSessionUser] = useState<{
+    id: string;
+    email: string;
+    role: UserRole;
+    firstName: string;
+    lastName: string;
+    photoUrl?: string | null;
+  } | null>(null);
+  const [accountForm, setAccountForm] = useState({
+    firstName: "",
+    lastName: "",
+    sex: "Homme",
+    email: "",
+    password: "",
+    role: "administrateur" as UserRole,
+    photoUrl: "",
+  });
+  const [savingAccount, setSavingAccount] = useState(false);
 
   const [portfolioCategory, setPortfolioCategory] = useState<string>("all");
   const [quoteStatusFilter, setQuoteStatusFilter] = useState<string>("all");
@@ -374,7 +392,7 @@ export default function AdminDashboard() {
       setArchivedApplications(mappedArchivedApplications as JobApplicationItem[]);
 
       // Les contenus éditoriaux restent gérés localement tant que leurs tables ne sont pas branchées.
-      setUsers(AdminStore.getUsers());
+      // Les comptes et le journal viennent de la base, pas du stockage local.
       setServices(AdminStore.getServices());
       setRealizations(AdminStore.getRealizations());
       setTestimonials(AdminStore.getTestimonials());
@@ -386,7 +404,7 @@ export default function AdminDashboard() {
       setMedia(AdminStore.getMedia());
       setSeo(AdminStore.getSEO());
       setPages(AdminStore.getPages());
-      setLogs(AdminStore.getLogs());
+      setLogs([]);
       
       // Charger les partenaires depuis Supabase
       const { data: partnersData, error: partnersError } = await supabase
@@ -409,7 +427,7 @@ export default function AdminDashboard() {
         setPartners(mappedPartners);
       }
       
-      setCurrentRole(AdminStore.getCurrentRole());
+      // Le rôle vient du compte connecté, pas des anciennes données locales.
 
       // Charger les statistiques de visiteurs
       try {
@@ -1038,13 +1056,109 @@ export default function AdminDashboard() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  const handleRoleChange = (newRole: UserRole) => {
-    AdminStore.setCurrentRole(newRole);
-    setCurrentRole(newRole);
-    showToast(`Connecté en tant que [${newRole.toUpperCase()}]`);
-    if (newRole === "commercial" && !["dashboard","devis","messages","clients"].includes(activeMenu)) handleMenuClick("dashboard");
-    else if (newRole === "rh" && !["dashboard","candidatures"].includes(activeMenu)) handleMenuClick("dashboard");
-    else if (newRole === "editeur" && ["devis","messages","candidatures","clients","utilisateurs","seo","logs"].includes(activeMenu)) handleMenuClick("dashboard");
+  const [accounts, setAccounts] = useState<any[]>([]);
+
+  const loadAccounts = async () => {
+    const response = await fetch("/api/admin/users");
+    const result = await response.json();
+    if (response.ok) setAccounts(result.users || []);
+  };
+
+  const loadSecurityLogs = async () => {
+    const response = await fetch("/api/admin/security-logs");
+    const result = await response.json();
+    if (response.ok) {
+      setLogs((result.logs || []).map((log: any) => ({
+        id: log.id,
+        timestamp: log.timestamp,
+        user: log.email ? `${log.user} · ${log.email}` : log.user,
+        role: log.role,
+        action: log.action,
+        module: log.module,
+        ip: log.ip,
+        status: log.status,
+      })));
+    }
+  };
+
+  const logout = async () => {
+    await fetch("/api/admin/auth/logout", { method: "POST" });
+    window.location.href = "/admin/login";
+  };
+
+  useEffect(() => {
+    fetch("/api/admin/auth/me")
+      .then((response) => response.ok ? response.json() : null)
+      .then((result) => {
+        if (!result?.user) return;
+        setSessionUser(result.user);
+        setCurrentRole(result.user.role);
+      })
+      .catch(() => {});
+    loadAccounts();
+    loadSecurityLogs();
+  }, []);
+
+  const handleAccountPhoto = (file?: File) => {
+    if (!file) return;
+    const image = new window.Image();
+    const url = URL.createObjectURL(file);
+    image.onload = () => {
+      const max = 480;
+      const ratio = Math.min(1, max / Math.max(image.width, image.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(image.width * ratio);
+      canvas.height = Math.round(image.height * ratio);
+      const context = canvas.getContext("2d");
+      if (!context) return;
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      setAccountForm((form) => ({ ...form, photoUrl: canvas.toDataURL("image/jpeg", 0.72) }));
+      URL.revokeObjectURL(url);
+    };
+    image.src = url;
+  };
+
+  const createAccount = async () => {
+    setSavingAccount(true);
+    try {
+      const response = await fetch("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(accountForm),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        showToast(result.error || "Création impossible", "error");
+        return;
+      }
+      setAccountForm({
+        firstName: "",
+        lastName: "",
+        sex: "Homme",
+        email: "",
+        password: "",
+        role: "administrateur",
+        photoUrl: "",
+      });
+      await loadAccounts();
+      await loadSecurityLogs();
+      showToast("Compte créé");
+    } finally {
+      setSavingAccount(false);
+    }
+  };
+
+  const deleteAccount = async (id: string) => {
+    if (!confirmDelete("Supprimer ce compte ?")) return;
+    const response = await fetch(`/api/admin/users/${id}`, { method: "DELETE" });
+    const result = await response.json();
+    if (!response.ok) {
+      showToast(result.error || "Suppression impossible", "error");
+      return;
+    }
+    await loadAccounts();
+    await loadSecurityLogs();
+    showToast("Compte supprimé");
   };
 
   const canAccess = (moduleId: string): boolean => {
@@ -1234,21 +1348,11 @@ export default function AdminDashboard() {
         {/* Role Switcher */}
         <div className="hidden lg:flex items-center gap-1.5 bg-gray-900 p-1 rounded-xl border border-gray-700">
           <span className="text-xs text-gray-300 font-semibold px-2 flex items-center gap-1.5">
-            <FaUserShield className="text-orange-400" /> Rôle actif :
+            <FaUserShield className="text-orange-400" /> Rôle :
           </span>
-          {(["administrateur", "editeur", "commercial", "rh"] as UserRole[]).map(role => (
-            <button
-              key={role}
-              onClick={() => handleRoleChange(role)}
-              className={`px-3 py-1 text-xs font-semibold rounded-lg capitalize transition-all duration-200 ${
-                currentRole === role
-                  ? "bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-sm scale-105"
-                  : "text-gray-300 hover:text-white hover:bg-gray-800"
-              }`}
-            >
-              {role}
-            </button>
-          ))}
+          <span className="px-3 py-1 text-xs font-semibold rounded-lg capitalize bg-gradient-to-r from-orange-500 to-amber-500 text-white">
+            {currentRole}
+          </span>
         </div>
 
         <div className="flex items-center gap-3">
@@ -1262,8 +1366,19 @@ export default function AdminDashboard() {
           <Link href="/" target="_blank" className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold ${c.btnPrimary} transition`}>
             <FaExternalLinkAlt /> <span>Voir le site</span>
           </Link>
-          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-orange-500 to-amber-500 flex items-center justify-center text-white font-bold text-xs shadow">
-            {currentRole.slice(0, 2).toUpperCase()}
+          <button
+            onClick={logout}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs bg-gray-900 border border-gray-700 hover:bg-gray-800 text-gray-200"
+          >
+            <FaSignOutAlt className="text-orange-400" />
+            <span>Déconnexion</span>
+          </button>
+          <div className="w-8 h-8 rounded-full bg-gradient-to-br from-orange-500 to-amber-500 flex items-center justify-center text-white font-bold text-xs shadow overflow-hidden">
+            {sessionUser?.photoUrl ? (
+              <img src={sessionUser.photoUrl} alt="" className="w-full h-full object-cover" />
+            ) : (
+              (sessionUser?.firstName || currentRole).slice(0, 1).toUpperCase()
+            )}
           </div>
         </div>
       </header>
@@ -1437,13 +1552,20 @@ export default function AdminDashboard() {
           {/* Profile Footer */}
           <div className="p-4 border-t border-gray-800 bg-gray-950">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-orange-500 border border-orange-400 flex items-center justify-center text-white font-bold text-sm">
-                {currentRole.slice(0, 2).toUpperCase()}
+              <div className="w-9 h-9 rounded-xl bg-orange-500 border border-orange-400 flex items-center justify-center text-white font-bold text-sm overflow-hidden">
+                {sessionUser?.photoUrl ? (
+                  <img src={sessionUser.photoUrl} alt="" className="w-full h-full object-cover" />
+                ) : (
+                  (sessionUser?.firstName || "A").slice(0, 1).toUpperCase()
+                )}
               </div>
               <div className="overflow-hidden">
-                <div className="text-xs font-semibold text-white truncate">{currentRole}@ofarotech.com</div>
-                <div className="text-[11px] text-emerald-500 flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block"></span> Connecté • 2FA Actif
+                <div className="text-xs font-semibold text-white truncate">
+                  {sessionUser ? `${sessionUser.firstName} ${sessionUser.lastName}` : "Compte admin"}
+                </div>
+                <div className="text-[11px] text-emerald-500 flex items-center gap-1 truncate">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block"></span>
+                  {sessionUser?.email || "Connecté"}
                 </div>
               </div>
             </div>
@@ -2964,34 +3086,81 @@ export default function AdminDashboard() {
           {activeMenu === "utilisateurs" && (
             <div className="space-y-6">
               <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><FaUserTie className="text-orange-500" /> Gestion des Utilisateurs & Rôles</h1>
+
+              {currentRole === "administrateur" && (
+                <form
+                  onSubmit={(event) => { event.preventDefault(); createAccount(); }}
+                  className={`${c.card} border ${c.border} rounded-2xl p-5 ${c.shadow} grid md:grid-cols-2 gap-4`}
+                >
+                  <h2 className="md:col-span-2 font-bold text-gray-900">Nouveau compte</h2>
+                  <input required placeholder="Nom" value={accountForm.lastName} onChange={(event) => setAccountForm({ ...accountForm, lastName: event.target.value })} className={`${c.input} rounded-xl px-3 py-2`} />
+                  <input required placeholder="Prénom" value={accountForm.firstName} onChange={(event) => setAccountForm({ ...accountForm, firstName: event.target.value })} className={`${c.input} rounded-xl px-3 py-2`} />
+                  <select value={accountForm.sex} onChange={(event) => setAccountForm({ ...accountForm, sex: event.target.value })} className={`${c.select} rounded-xl px-3 py-2`}>
+                    <option>Homme</option>
+                    <option>Femme</option>
+                    <option>Autre</option>
+                  </select>
+                  <select value={accountForm.role} onChange={(event) => setAccountForm({ ...accountForm, role: event.target.value as UserRole })} className={`${c.select} rounded-xl px-3 py-2`}>
+                    <option value="administrateur">Administrateur</option>
+                    <option value="editeur">Éditeur</option>
+                    <option value="commercial">Commercial</option>
+                    <option value="rh">RH</option>
+                  </select>
+                  <input required type="email" placeholder="Email" value={accountForm.email} onChange={(event) => setAccountForm({ ...accountForm, email: event.target.value })} className={`${c.input} rounded-xl px-3 py-2`} />
+                  <input required type="password" minLength={6} placeholder="Mot de passe" value={accountForm.password} onChange={(event) => setAccountForm({ ...accountForm, password: event.target.value })} className={`${c.input} rounded-xl px-3 py-2`} />
+                  <label className="md:col-span-2 flex items-center gap-4 text-sm text-gray-600">
+                    <span className="w-14 h-14 rounded-full bg-gray-100 border border-gray-200 overflow-hidden flex items-center justify-center">
+                      {accountForm.photoUrl ? <img src={accountForm.photoUrl} alt="" className="w-full h-full object-cover" /> : <FaCamera />}
+                    </span>
+                    <input type="file" accept="image/*" onChange={(event) => handleAccountPhoto(event.target.files?.[0])} />
+                  </label>
+                  <div className="md:col-span-2">
+                    <button type="submit" disabled={savingAccount} className={`px-5 py-2 rounded-xl text-sm font-bold ${c.btnPrimary} disabled:opacity-60`}>
+                      {savingAccount ? "Création..." : "Créer le compte"}
+                    </button>
+                  </div>
+                </form>
+              )}
+
               <div className={`${c.card} border ${c.border} rounded-2xl overflow-hidden ${c.shadow}`}>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs sm:text-sm">
                   <thead>
                     <tr className={`${c.tableHead} border-b ${c.border} text-xs uppercase tracking-wider`}>
-                      <th className="py-3 px-4">Utilisateur</th><th className="py-3 px-4">Email</th>
-                      <th className="py-3 px-4">Rôle</th><th className="py-3 px-4">2FA</th>
-                      <th className="py-3 px-4">Dernière connexion</th><th className="py-3 px-4">Statut</th>
+                      <th className="py-3 px-4">Photo</th>
+                      <th className="py-3 px-4">Nom</th>
+                      <th className="py-3 px-4">Sexe</th>
+                      <th className="py-3 px-4">Email</th>
+                      <th className="py-3 px-4">Rôle</th>
+                      <th className="py-3 px-4">Dernière connexion</th>
+                      <th className="py-3 px-4"></th>
                     </tr>
                   </thead>
                   <tbody className={`divide-y ${c.border}`}>
-                    {users.map(u => (
-                      <tr key={u.id} className={c.tableRow + " transition"}>
-                        <td className="py-3.5 px-4 font-bold text-gray-800">{u.firstName} {u.lastName}</td>
-                        <td className="py-3.5 px-4 text-xs font-mono text-gray-600">{u.email}</td>
+                    {accounts.map((account) => (
+                      <tr key={account.id} className={c.tableRow + " transition"}>
+                        <td className="py-3 px-4">
+                          {account.photoUrl ? (
+                            <img src={account.photoUrl} alt="" className="w-10 h-10 rounded-full object-cover" />
+                          ) : (
+                            <div className="w-10 h-10 rounded-full bg-orange-100 text-orange-600 flex items-center justify-center font-bold">
+                              {account.firstName?.slice(0, 1)}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-4 font-bold text-gray-800">{account.lastName} {account.firstName}</td>
+                        <td className="py-3.5 px-4 text-gray-600">{account.sex || "—"}</td>
+                        <td className="py-3.5 px-4 text-xs font-mono text-gray-600">{account.email}</td>
                         <td className="py-3.5 px-4">
-                          <span className="px-2.5 py-1 rounded-lg text-xs font-bold capitalize bg-orange-50 text-orange-600 border border-orange-200">{u.role}</span>
+                          <span className="px-2.5 py-1 rounded-lg text-xs font-bold capitalize bg-orange-50 text-orange-600 border border-orange-200">{account.role}</span>
+                        </td>
+                        <td className="py-3.5 px-4 text-xs text-gray-400">
+                          {account.lastLoginAt ? new Date(account.lastLoginAt).toLocaleString("fr-FR") : "Jamais"}
                         </td>
                         <td className="py-3.5 px-4">
-                          <span className={u.twoFactorEnabled ? "text-emerald-600 text-xs font-bold" : "text-gray-400 text-xs"}>
-                            {u.twoFactorEnabled ? "✓ Activé" : "○ Désactivé"}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-4 text-xs text-gray-400">{u.lastLoginAt} (IP {u.lastLoginIp})</td>
-                        <td className="py-3.5 px-4">
-                          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-600 border border-emerald-200">
-                            {u.isActive ? "Actif" : "Bloqué"}
-                          </span>
+                          {currentRole === "administrateur" && account.id !== sessionUser?.id && account.email !== "editchaosam@gmail.com" && (
+                            <button onClick={() => deleteAccount(account.id)} className="text-rose-600 text-xs font-semibold">Supprimer</button>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -3052,7 +3221,10 @@ export default function AdminDashboard() {
           {/* ===== LOGS DE SÉCURITÉ ===== */}
           {activeMenu === "logs" && (
             <div className="space-y-6">
-              <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><FaShieldAlt className="text-orange-500" /> Journal de sécurité & Audit des logs</h1>
+              <div className="flex items-center justify-between gap-3">
+                <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><FaShieldAlt className="text-orange-500" /> Journal de sécurité</h1>
+                <button onClick={loadSecurityLogs} className={`px-3 py-1.5 rounded-lg text-xs ${c.btnSecondary}`}>Actualiser</button>
+              </div>
               <div className={`${c.card} border ${c.border} rounded-2xl overflow-hidden ${c.shadow}`}>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs sm:text-sm">
