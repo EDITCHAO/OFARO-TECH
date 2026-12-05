@@ -29,6 +29,9 @@ function toPublic(row: any) {
 export async function GET(request: NextRequest) {
   const session = await readSession(request);
   if (!session) return NextResponse.json({ error: "Non connecté" }, { status: 401 });
+  if (session.role !== "administrateur") {
+    return NextResponse.json({ error: "Seul un administrateur peut consulter les comptes" }, { status: 403 });
+  }
 
   const supabase = getAdminSupabase();
   const { data, error } = await supabase

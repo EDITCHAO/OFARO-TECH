@@ -456,6 +456,38 @@ export default function AdminDashboard() {
 
   // Fonction de gestion du tri
   const handleMenuClick = async (menuId: string) => {
+    const menuLabels: Record<string, string> = {
+      dashboard: "Tableau de bord",
+      pages: "Pages",
+      articles: "Articles",
+      realisations: "Réalisations",
+      services: "Services",
+      temoignages: "Témoignages",
+      partenaires: "Partenaires",
+      offres: "Offres",
+      reglages: "Réglages",
+      devis: "Demandes de devis",
+      "demandes-service": "Demandes de service",
+      messages: "Messages",
+      candidatures: "Candidatures",
+      archives: "Archives",
+      equipe: "Équipe",
+      documents: "Documents",
+      utilisateurs: "Utilisateurs et rôles",
+      mediatheque: "Médiathèque",
+      seo: "SEO",
+      logs: "Journal de sécurité",
+    };
+    const sectionName = menuLabels[menuId] || menuId;
+    fetch("/api/admin/security-logs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: `Ouverture de la section ${sectionName}`,
+        module: sectionName,
+      }),
+    }).catch(() => {});
+
     // Sauvegarder la position actuelle IMMÉDIATEMENT avant toute opération
     const currentScrollPos = sidebarRef.current?.scrollTop || 0;
     
@@ -1057,6 +1089,10 @@ export default function AdminDashboard() {
   };
 
   const [accounts, setAccounts] = useState<any[]>([]);
+  const [accountPanel, setAccountPanel] = useState<null | "create" | "edit" | "read">(null);
+  const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
+  const [securityEntries, setSecurityEntries] = useState<any[]>([]);
+  const [journalPerson, setJournalPerson] = useState<string | null>(null);
 
   const loadAccounts = async () => {
     const response = await fetch("/api/admin/users");
@@ -1067,18 +1103,44 @@ export default function AdminDashboard() {
   const loadSecurityLogs = async () => {
     const response = await fetch("/api/admin/security-logs");
     const result = await response.json();
-    if (response.ok) {
-      setLogs((result.logs || []).map((log: any) => ({
-        id: log.id,
-        timestamp: log.timestamp,
-        user: log.email ? `${log.user} · ${log.email}` : log.user,
-        role: log.role,
-        action: log.action,
-        module: log.module,
-        ip: log.ip,
-        status: log.status,
-      })));
-    }
+    if (!response.ok) return;
+    const entries = result.logs || [];
+    setSecurityEntries(entries);
+    setLogs(entries.map((log: any) => ({
+      id: log.id,
+      timestamp: log.timestamp,
+      user: log.user,
+      role: log.role,
+      action: log.action,
+      module: log.module,
+      ip: log.ip,
+      status: log.status,
+    })));
+  };
+
+  const emptyAccountForm = {
+    firstName: "",
+    lastName: "",
+    sex: "Homme",
+    email: "",
+    password: "",
+    role: "administrateur" as UserRole,
+    photoUrl: "",
+  };
+
+  const openAccount = (mode: "create" | "edit" | "read", account?: any) => {
+    if (currentRole !== "administrateur") return;
+    setAccountPanel(mode);
+    setEditingAccountId(account?.id || null);
+    setAccountForm(account ? {
+      firstName: account.firstName || "",
+      lastName: account.lastName || "",
+      sex: account.sex || "Homme",
+      email: account.email || "",
+      password: "",
+      role: account.role || "administrateur",
+      photoUrl: account.photoUrl || "",
+    } : emptyAccountForm);
   };
 
   const logout = async () => {
@@ -1118,31 +1180,27 @@ export default function AdminDashboard() {
     image.src = url;
   };
 
-  const createAccount = async () => {
+  const saveAccount = async () => {
+    if (currentRole !== "administrateur" || accountPanel === "read") return;
     setSavingAccount(true);
     try {
-      const response = await fetch("/api/admin/users", {
-        method: "POST",
+      const isEdit = accountPanel === "edit" && editingAccountId;
+      const response = await fetch(isEdit ? `/api/admin/users/${editingAccountId}` : "/api/admin/users", {
+        method: isEdit ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(accountForm),
       });
       const result = await response.json();
       if (!response.ok) {
-        showToast(result.error || "Création impossible", "error");
+        showToast(result.error || "Enregistrement impossible", "error");
         return;
       }
-      setAccountForm({
-        firstName: "",
-        lastName: "",
-        sex: "Homme",
-        email: "",
-        password: "",
-        role: "administrateur",
-        photoUrl: "",
-      });
+      setAccountPanel(null);
+      setEditingAccountId(null);
+      setAccountForm(emptyAccountForm);
       await loadAccounts();
       await loadSecurityLogs();
-      showToast("Compte créé");
+      showToast(isEdit ? "Compte modifié" : "Compte créé");
     } finally {
       setSavingAccount(false);
     }
@@ -1162,6 +1220,7 @@ export default function AdminDashboard() {
   };
 
   const canAccess = (moduleId: string): boolean => {
+    if (moduleId === "utilisateurs" || moduleId === "logs") return currentRole === "administrateur";
     if (currentRole === "administrateur") return true;
     if (currentRole === "editeur") return ["dashboard","pages","articles","realisations","services","temoignages","partenaires","mediatheque","documents"].includes(moduleId);
     if (currentRole === "commercial") return ["dashboard","devis","demandes-service","messages","clients","partenaires"].includes(moduleId);
@@ -3083,41 +3142,61 @@ export default function AdminDashboard() {
           )}
 
           {/* ===== UTILISATEURS ===== */}
-          {activeMenu === "utilisateurs" && (
-            <div className="space-y-6">
-              <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><FaUserTie className="text-orange-500" /> Gestion des Utilisateurs & Rôles</h1>
+          {activeMenu === "utilisateurs" && currentRole !== "administrateur" && (
+            <div className={`${c.card} border ${c.border} rounded-2xl p-8 text-center text-gray-600`}>
+              Seuls les administrateurs peuvent voir et modifier les comptes.
+            </div>
+          )}
 
-              {currentRole === "administrateur" && (
+          {activeMenu === "utilisateurs" && currentRole === "administrateur" && (
+            <div className="space-y-6">
+              <div className="flex items-center justify-between gap-3">
+                <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><FaUserTie className="text-orange-500" /> Gestion des Utilisateurs & Rôles</h1>
+                <button onClick={() => openAccount("create")} className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 ${c.btnPrimary}`}>
+                  <FaPlus /> Ajouter
+                </button>
+              </div>
+
+              {accountPanel && (
                 <form
-                  onSubmit={(event) => { event.preventDefault(); createAccount(); }}
+                  onSubmit={(event) => { event.preventDefault(); if (accountPanel !== "read") saveAccount(); }}
                   className={`${c.card} border ${c.border} rounded-2xl p-5 ${c.shadow} grid md:grid-cols-2 gap-4`}
                 >
-                  <h2 className="md:col-span-2 font-bold text-gray-900">Nouveau compte</h2>
-                  <input required placeholder="Nom" value={accountForm.lastName} onChange={(event) => setAccountForm({ ...accountForm, lastName: event.target.value })} className={`${c.input} rounded-xl px-3 py-2`} />
-                  <input required placeholder="Prénom" value={accountForm.firstName} onChange={(event) => setAccountForm({ ...accountForm, firstName: event.target.value })} className={`${c.input} rounded-xl px-3 py-2`} />
-                  <select value={accountForm.sex} onChange={(event) => setAccountForm({ ...accountForm, sex: event.target.value })} className={`${c.select} rounded-xl px-3 py-2`}>
+                  <h2 className="md:col-span-2 font-bold text-gray-900">
+                    {accountPanel === "create" ? "Nouveau compte" : accountPanel === "read" ? "Fiche du compte" : "Modifier le compte"}
+                  </h2>
+                  <input required disabled={accountPanel === "read"} placeholder="Nom" value={accountForm.lastName} onChange={(event) => setAccountForm({ ...accountForm, lastName: event.target.value })} className={`${c.input} rounded-xl px-3 py-2 disabled:bg-gray-50`} />
+                  <input required disabled={accountPanel === "read"} placeholder="Prénom" value={accountForm.firstName} onChange={(event) => setAccountForm({ ...accountForm, firstName: event.target.value })} className={`${c.input} rounded-xl px-3 py-2 disabled:bg-gray-50`} />
+                  <select disabled={accountPanel === "read"} value={accountForm.sex} onChange={(event) => setAccountForm({ ...accountForm, sex: event.target.value })} className={`${c.select} rounded-xl px-3 py-2 disabled:bg-gray-50`}>
                     <option>Homme</option>
                     <option>Femme</option>
                     <option>Autre</option>
                   </select>
-                  <select value={accountForm.role} onChange={(event) => setAccountForm({ ...accountForm, role: event.target.value as UserRole })} className={`${c.select} rounded-xl px-3 py-2`}>
+                  <select disabled={accountPanel === "read"} value={accountForm.role} onChange={(event) => setAccountForm({ ...accountForm, role: event.target.value as UserRole })} className={`${c.select} rounded-xl px-3 py-2 disabled:bg-gray-50`}>
                     <option value="administrateur">Administrateur</option>
                     <option value="editeur">Éditeur</option>
                     <option value="commercial">Commercial</option>
                     <option value="rh">RH</option>
                   </select>
-                  <input required type="email" placeholder="Email" value={accountForm.email} onChange={(event) => setAccountForm({ ...accountForm, email: event.target.value })} className={`${c.input} rounded-xl px-3 py-2`} />
-                  <input required type="password" minLength={6} placeholder="Mot de passe" value={accountForm.password} onChange={(event) => setAccountForm({ ...accountForm, password: event.target.value })} className={`${c.input} rounded-xl px-3 py-2`} />
+                  <input required type="email" disabled={accountPanel === "read"} placeholder="Email" value={accountForm.email} onChange={(event) => setAccountForm({ ...accountForm, email: event.target.value })} className={`${c.input} rounded-xl px-3 py-2 disabled:bg-gray-50`} />
+                  {accountPanel !== "read" && (
+                    <input type="password" minLength={accountPanel === "edit" ? undefined : 6} required={accountPanel === "create"} placeholder={accountPanel === "edit" ? "Nouveau mot de passe (optionnel)" : "Mot de passe"} value={accountForm.password} onChange={(event) => setAccountForm({ ...accountForm, password: event.target.value })} className={`${c.input} rounded-xl px-3 py-2`} />
+                  )}
                   <label className="md:col-span-2 flex items-center gap-4 text-sm text-gray-600">
                     <span className="w-14 h-14 rounded-full bg-gray-100 border border-gray-200 overflow-hidden flex items-center justify-center">
                       {accountForm.photoUrl ? <img src={accountForm.photoUrl} alt="" className="w-full h-full object-cover" /> : <FaCamera />}
                     </span>
-                    <input type="file" accept="image/*" onChange={(event) => handleAccountPhoto(event.target.files?.[0])} />
+                    {accountPanel !== "read" && (
+                      <input type="file" accept="image/*" onChange={(event) => handleAccountPhoto(event.target.files?.[0])} />
+                    )}
                   </label>
-                  <div className="md:col-span-2">
-                    <button type="submit" disabled={savingAccount} className={`px-5 py-2 rounded-xl text-sm font-bold ${c.btnPrimary} disabled:opacity-60`}>
-                      {savingAccount ? "Création..." : "Créer le compte"}
-                    </button>
+                  <div className="md:col-span-2 flex gap-2">
+                    {accountPanel !== "read" && (
+                      <button type="submit" disabled={savingAccount} className={`px-5 py-2 rounded-xl text-sm font-bold ${c.btnPrimary} disabled:opacity-60`}>
+                        {savingAccount ? "Enregistrement..." : accountPanel === "edit" ? "Enregistrer" : "Créer le compte"}
+                      </button>
+                    )}
+                    <button type="button" onClick={() => setAccountPanel(null)} className={`px-4 py-2 rounded-xl text-sm ${c.btnSecondary}`}>Fermer</button>
                   </div>
                 </form>
               )}
@@ -3158,9 +3237,13 @@ export default function AdminDashboard() {
                           {account.lastLoginAt ? new Date(account.lastLoginAt).toLocaleString("fr-FR") : "Jamais"}
                         </td>
                         <td className="py-3.5 px-4">
-                          {currentRole === "administrateur" && account.id !== sessionUser?.id && account.email !== "editchaosam@gmail.com" && (
-                            <button onClick={() => deleteAccount(account.id)} className="text-rose-600 text-xs font-semibold">Supprimer</button>
-                          )}
+                          <div className="flex items-center gap-2">
+                            <button onClick={() => openAccount("read", account)} className="text-gray-700 text-xs font-semibold inline-flex items-center gap-1"><FaEye /> Lire</button>
+                            <button onClick={() => openAccount("edit", account)} className="text-orange-600 text-xs font-semibold inline-flex items-center gap-1"><FaEdit /> Modifier</button>
+                            {account.id !== sessionUser?.id && account.email !== "editchaosam@gmail.com" && (
+                              <button onClick={() => deleteAccount(account.id)} className="text-rose-600 text-xs font-semibold">Supprimer</button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -3219,7 +3302,13 @@ export default function AdminDashboard() {
           )}
 
           {/* ===== LOGS DE SÉCURITÉ ===== */}
-          {activeMenu === "logs" && (
+          {activeMenu === "logs" && currentRole !== "administrateur" && (
+            <div className={`${c.card} border ${c.border} rounded-2xl p-8 text-center text-gray-600`}>
+              Seuls les administrateurs peuvent consulter le journal de sécurité.
+            </div>
+          )}
+
+          {activeMenu === "logs" && currentRole === "administrateur" && (
             <div className="space-y-6">
               <div className="flex items-center justify-between gap-3">
                 <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2"><FaShieldAlt className="text-orange-500" /> Journal de sécurité</h1>
@@ -3230,28 +3319,60 @@ export default function AdminDashboard() {
                   <table className="w-full text-left text-xs sm:text-sm">
                   <thead>
                     <tr className={`${c.tableHead} border-b ${c.border} text-xs uppercase tracking-wider`}>
-                      <th className="py-3 px-4">Date & Heure</th><th className="py-3 px-4">Utilisateur</th>
-                      <th className="py-3 px-4">Rôle</th><th className="py-3 px-4">Module</th>
-                      <th className="py-3 px-4">Action</th><th className="py-3 px-4">IP</th>
-                      <th className="py-3 px-4">Statut</th>
+                      <th className="py-3 px-4">Personne</th>
+                      <th className="py-3 px-4">Rôle</th>
+                      <th className="py-3 px-4">Dernière action</th>
+                      <th className="py-3 px-4">Actions</th>
+                      <th className="py-3 px-4"></th>
                     </tr>
                   </thead>
                   <tbody className={`divide-y ${c.border}`}>
-                    {logs.map(log => (
-                      <tr key={log.id} className={c.tableRow + " transition text-xs"}>
-                        <td className="py-3 px-4 font-mono text-gray-400">{log.timestamp}</td>
-                        <td className="py-3 px-4 font-semibold text-gray-700">{log.user}</td>
-                        <td className="py-3 px-4 capitalize text-orange-600">{log.role}</td>
-                        <td className="py-3 px-4 text-gray-600">{log.module}</td>
-                        <td className="py-3 px-4 text-gray-700">{log.action}</td>
-                        <td className="py-3 px-4 font-mono text-gray-400">{log.ip}</td>
-                        <td className="py-3 px-4">{renderStatusBadge(log.status)}</td>
+                    {Array.from(securityEntries.reduce((groups: Map<string, any>, entry: any) => {
+                      const key = entry.email || entry.user;
+                      const current = groups.get(key) || { ...entry, count: 0 };
+                      current.count += 1;
+                      if (!groups.has(key)) groups.set(key, current);
+                      return groups;
+                    }, new Map<string, any>()).values()).map((person: any) => (
+                      <tr key={person.email || person.user} className={c.tableRow + " transition text-xs"}>
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-gray-800">{person.user}</div>
+                          <div className="font-mono text-gray-400">{person.email}</div>
+                        </td>
+                        <td className="py-3 px-4 capitalize text-orange-600">{person.role}</td>
+                        <td className="py-3 px-4 text-gray-700">{person.action}</td>
+                        <td className="py-3 px-4 text-gray-500">{person.count}</td>
+                        <td className="py-3 px-4">
+                          <button onClick={() => setJournalPerson(person.email || person.user)} className="text-orange-600 font-semibold inline-flex items-center gap-1">
+                            <FaInfoCircle /> Info
+                          </button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                   </table>
                 </div>
               </div>
+
+              {journalPerson && (
+                <div className={`${c.card} border ${c.border} rounded-2xl p-5 ${c.shadow} space-y-4`}>
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-bold text-gray-900">Parcours de {journalPerson}</h2>
+                    <button onClick={() => setJournalPerson(null)} className={`px-3 py-1 rounded-lg text-xs ${c.btnSecondary}`}>Fermer</button>
+                  </div>
+                  <div className="space-y-2">
+                    {securityEntries.filter((entry) => (entry.email || entry.user) === journalPerson).map((entry) => (
+                      <div key={entry.id} className={`p-3 rounded-xl border ${c.border} ${c.bg} text-sm`}>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="font-semibold text-gray-800">{entry.action}</span>
+                          <span className="text-xs text-gray-400 font-mono">{entry.timestamp}</span>
+                        </div>
+                        <div className="text-xs text-gray-500 mt-1">Section : {entry.module} · IP {entry.ip}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
